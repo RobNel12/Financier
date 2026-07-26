@@ -52,6 +52,19 @@ export interface RuntimeStatus {
   demo_mode: boolean;
 }
 
+export interface UpdateStatus {
+  supported: boolean;
+  install_supported: boolean;
+  channel: "stable";
+  current_version: string;
+  latest_version: string | null;
+  update_available: boolean;
+  release_url: string | null;
+  published_at: string | null;
+  checked_at: string | null;
+  error: string | null;
+}
+
 export interface MarketReadiness {
   status: "configuration_required" | "simulated" | "connecting" | "ready" | string;
   market_data: {
@@ -244,7 +257,7 @@ export function useDashboardData() {
   const [connection, setConnection] = useState<ConnectionState>("reconnecting");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [runtime, setRuntime] = useState<RuntimeStatus>({ runtime: desktopToken ? "desktop" : "server", version: "0.2.0", environment: "paper", demo_mode: true });
+  const [runtime, setRuntime] = useState<RuntimeStatus>({ runtime: desktopToken ? "desktop" : "server", version: "0.3.0", environment: "paper", demo_mode: true });
   const [readiness, setReadiness] = useState<MarketReadiness | null>(null);
   const retryRef = useRef(0);
   const streamStateRef = useRef<string | null>(null);
@@ -463,6 +476,14 @@ export const tradingApi = {
   reject: (id: string) => request<TradeProposal>(`/trading/proposals/${encodeURIComponent(id)}/reject`, { method: "POST" }),
   cancel: (id: string) => request<{ status: string }>(`/trading/order/${encodeURIComponent(id)}`, { method: "DELETE" }),
   close: (symbol: string) => request<{ status: string; order_id: string }>(`/trading/close/${encodeURIComponent(symbol)}`, { method: "POST" }),
+};
+
+export const updateApi = {
+  status: (refresh = false) => request<UpdateStatus>(`/updates${refresh ? "?refresh=true" : ""}`),
+  install: () => request<{ scheduled: boolean; version: string; message: string }>("/updates/install", {
+    method: "POST",
+    body: JSON.stringify({ confirmation: "INSTALL_VERIFIED_UPDATE" }),
+  }),
 };
 
 export const riskApi = {

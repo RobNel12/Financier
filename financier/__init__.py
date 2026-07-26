@@ -14,4 +14,4 @@ Cross-cutting: `financier.models` (typed contracts), `financier.config`
 backtesting), and `financier.app` (FastAPI surface).
 """
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"

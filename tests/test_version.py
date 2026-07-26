@@ -33,4 +33,4 @@ def test_release_version_is_consistent_across_packaging_surfaces():
         frontend_lock["packages"][""]["version"],
         installer_match.group(1),
         create_app().version,
-    } == {"0.2.0"}
+    } == {"0.3.0"}

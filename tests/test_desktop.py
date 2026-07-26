@@ -65,6 +65,16 @@ def test_desktop_api_requires_per_launch_session_header(tmp_path: Path):
     assert response.json()["runtime"] == "desktop"
 
 
+def test_server_runtime_reports_desktop_updates_as_unsupported():
+    reset_engine()
+    with TestClient(create_app()) as client:
+        response = client.get("/api/v1/updates")
+
+    assert response.status_code == 200
+    assert response.json()["supported"] is False
+    assert response.json()["install_supported"] is False
+
+
 def test_desktop_websocket_requires_token_query_parameter(tmp_path: Path):
     reset_engine()
     with TestClient(desktop_app(tmp_path)) as client:

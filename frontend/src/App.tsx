@@ -39,9 +39,9 @@ import {
   X,
 } from "lucide-react";
 import {
-  ApiError, alertApi, auditApi, marketApi, riskApi, setKillSwitch, strategyApi, tradingApi, useDashboardData,
+  ApiError, alertApi, auditApi, marketApi, riskApi, setKillSwitch, strategyApi, tradingApi, updateApi, useDashboardData,
   type AlertRule, type AuditEvent, type ConnectionState, type MarketReadiness, type MarketSnapshot,
-  type Order, type OrderIntent, type Quote, type RiskDecision, type RiskPolicy, type Snapshot, type Strategy, type TradeProposal,
+  type Order, type OrderIntent, type Quote, type RiskDecision, type RiskPolicy, type Snapshot, type Strategy, type TradeProposal, type UpdateStatus,
 } from "./api";
 
 const navItems = [
@@ -481,6 +481,16 @@ function KillDialog({ active, onClose, onConfirm }: { active: boolean; onClose: 
   </Dialog>;
 }
 
+function UpdateDialog({ update, onClose, onConfirm }: { update: UpdateStatus; onClose: () => void; onConfirm: () => Promise<void> }) {
+  const [working, setWorking] = useState(false);
+  return <Dialog title={`Install Financier v${update.latest_version}?`} onClose={onClose}>
+    <div className="proposal-summary"><span><Download size={19} /></span><div><small>Stable update channel</small><strong>Verified Windows installer</strong></div></div>
+    <p>Financier will download the installer from the official GitHub Release, verify its SHA-256 checksum, close this window, update the installed files, and restart.</p>
+    <div className="dialog-callout"><ShieldCheck size={17} /><span>Your LocalAppData configuration, trading state, and audit history remain outside the installation directory and will be preserved.</span></div>
+    <footer><button className="secondary-button" onClick={onClose} disabled={working}>Not now</button><button className="primary-button" disabled={working} onClick={async () => { setWorking(true); try { await onConfirm(); } finally { setWorking(false); } }}>{working ? <RefreshCw size={15} className="spin" /> : <Download size={15} />}Download, verify &amp; install</button></footer>
+  </Dialog>;
+}
+
 const pagePaths: Record<string, string> = {
   Overview: "/", Markets: "/markets", Trading: "/trading", Portfolio: "/portfolio",
   Strategies: "/strategies", "Agent Lab": "/agent-lab", Alerts: "/alerts", Audit: "/audit", Settings: "/settings",
@@ -659,14 +669,15 @@ function AuditPage() {
   </>;
 }
 
-function SettingsPage({ mode, runtime, readiness, onKill }: { mode: ReturnType<typeof useDashboardData>["mode"]; runtime: ReturnType<typeof useDashboardData>["runtime"]; readiness: MarketReadiness | null; onKill: () => void }) {
+function SettingsPage({ mode, runtime, readiness, update, checkingUpdate, onCheckUpdate, onInstallUpdate, onKill }: { mode: ReturnType<typeof useDashboardData>["mode"]; runtime: ReturnType<typeof useDashboardData>["runtime"]; readiness: MarketReadiness | null; update: UpdateStatus | null; checkingUpdate: boolean; onCheckUpdate: () => Promise<void>; onInstallUpdate: () => void; onKill: () => void }) {
   const [policy, setPolicy] = useState<RiskPolicy | null>(null); const [error, setError] = useState(""); const [status, setStatus] = useState("");
   useEffect(() => { riskApi.policy().then(setPolicy).catch((err) => setError(messageOf(err))); }, []);
   const save = async () => { if (!policy) return; try { setPolicy(await riskApi.updatePolicy(policy)); setStatus("Risk policy saved to the running service."); setError(""); } catch (err) { setError(messageOf(err)); } };
   const numberField = (key: keyof RiskPolicy, label: string) => <label className="field"><span>{label}</span><input type="number" min="0" value={String(policy?.[key] ?? "")} onChange={(e) => setPolicy((current) => current && ({ ...current, [key]: Number(e.target.value) }))} /></label>;
   return <><PageIntro eyebrow="Runtime controls" title="Settings" copy="Inspect provider readiness and tune deterministic policy. Broker secrets are never returned to the browser." />
     <div className="workspace-grid settings-layout"><section className="panel runtime-panel"><SectionHeader eyebrow="Read-only" title="Runtime & providers" /><dl className="settings-facts"><div><dt>Application</dt><dd>{runtime.runtime} · v{runtime.version}</dd></div><div><dt>Market provider</dt><dd>{readiness?.market_data.provider || "Unknown"} · {readiness?.market_data.feed_label || "Unavailable"}</dd></div><div><dt>Market credentials</dt><dd>{readiness?.market_data.credentials_configured ? "Configured server-side" : "Missing"}</dd></div><div><dt>Execution</dt><dd>{mode.mode} · {mode.kill_switch_active ? "halted" : "accepting eligible intents"}</dd></div><div><dt>Live activation</dt><dd className="negative">Unavailable in this workspace</dd></div></dl><div className="credentials-note"><LockKeyhole size={17} /><span>Only configured/missing flags are exposed. API keys and secrets remain server-side.</span></div><button className={cx("kill-button", mode.kill_switch_active && "active")} onClick={onKill}><Power size={15} />{mode.kill_switch_active ? "Clear execution halt" : "Activate kill switch"}</button></section>
-      <section className="panel form-panel"><SectionHeader eyebrow="Editable" title="Risk policy" />{!policy ? <StateMessage kind={error ? "error" : "loading"}>{error || "Loading policy…"}</StateMessage> : <>{error && <StateMessage kind="error">{error}</StateMessage>}<div className="form-grid">{numberField("max_order_notional", "Max order notional")}{numberField("max_position_percent", "Max position %")}{numberField("max_daily_loss", "Max daily loss")}{numberField("max_portfolio_drawdown_pct", "Max drawdown %")}{numberField("max_open_positions", "Max open positions")}{numberField("max_trades_per_day", "Max trades / day")}{numberField("stale_quote_threshold_seconds", "Quote stale seconds")}</div><div className="toggle-list"><label><input type="checkbox" checked={policy.allow_short_selling} onChange={(e) => setPolicy({ ...policy, allow_short_selling: e.target.checked })} />Allow short selling</label><label><input type="checkbox" checked={policy.allow_extended_hours} onChange={(e) => setPolicy({ ...policy, allow_extended_hours: e.target.checked })} />Allow extended hours</label><label><input type="checkbox" checked={policy.require_stop_loss} onChange={(e) => setPolicy({ ...policy, require_stop_loss: e.target.checked })} />Require stop loss</label></div>{status && <div className="mutation-result ok"><Check size={15} />{status}</div>}<button className="primary-button wide" onClick={() => void save()}>Save running policy</button></>}</section></div>
+      <section className="panel form-panel"><SectionHeader eyebrow="Editable" title="Risk policy" />{!policy ? <StateMessage kind={error ? "error" : "loading"}>{error || "Loading policy…"}</StateMessage> : <>{error && <StateMessage kind="error">{error}</StateMessage>}<div className="form-grid">{numberField("max_order_notional", "Max order notional")}{numberField("max_position_percent", "Max position %")}{numberField("max_daily_loss", "Max daily loss")}{numberField("max_portfolio_drawdown_pct", "Max drawdown %")}{numberField("max_open_positions", "Max open positions")}{numberField("max_trades_per_day", "Max trades / day")}{numberField("stale_quote_threshold_seconds", "Quote stale seconds")}</div><div className="toggle-list"><label><input type="checkbox" checked={policy.allow_short_selling} onChange={(e) => setPolicy({ ...policy, allow_short_selling: e.target.checked })} />Allow short selling</label><label><input type="checkbox" checked={policy.allow_extended_hours} onChange={(e) => setPolicy({ ...policy, allow_extended_hours: e.target.checked })} />Allow extended hours</label><label><input type="checkbox" checked={policy.require_stop_loss} onChange={(e) => setPolicy({ ...policy, require_stop_loss: e.target.checked })} />Require stop loss</label></div>{status && <div className="mutation-result ok"><Check size={15} />{status}</div>}<button className="primary-button wide" onClick={() => void save()}>Save running policy</button></>}</section>
+      <section className="panel update-panel"><SectionHeader eyebrow="Stable channel" title="Application updates" action={<span className="status-token">{checkingUpdate ? "checking" : update?.update_available ? "available" : update?.checked_at ? "current" : "desktop only"}</span>} /><div className="update-summary"><span><Download size={20} /></span><div><small>Installed version</small><strong>Financier v{runtime.version}</strong><p>{update?.update_available ? `Version ${update.latest_version} is ready to install.` : update?.error ? update.error : update?.checked_at ? "You are running the latest stable release." : runtime.runtime === "desktop" ? "Financier checks for a stable release automatically." : "Updates are installed from the Windows desktop app."}</p></div></div><div className="update-actions"><button className="secondary-button" disabled={checkingUpdate || runtime.runtime !== "desktop"} onClick={() => void onCheckUpdate()}>{checkingUpdate ? <RefreshCw size={15} className="spin" /> : <RefreshCw size={15} />}Check now</button>{update?.update_available && <button className="primary-button" disabled={!update.install_supported} onClick={onInstallUpdate}><Download size={15} />{update.install_supported ? `Install v${update.latest_version}` : "Open the installed app to update"}</button>}</div><div className="credentials-note"><ShieldCheck size={17} /><span>Downloads are restricted to this project&apos;s GitHub Releases and must match both the published checksum and GitHub asset digest.</span></div></section></div>
   </>;
 }
 
@@ -675,10 +686,24 @@ export default function App() {
   const [mobileNav, setMobileNav] = useState(false);
   const [page, setPage] = useState(() => pageFromPath(window.location.pathname));
   const [tradeSymbol, setTradeSymbol] = useState(() => new URLSearchParams(window.location.search).get("symbol") || "AAPL");
-  const [dialog, setDialog] = useState<"proposal" | "kill" | null>(null);
+  const [dialog, setDialog] = useState<"proposal" | "kill" | "update" | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [update, setUpdate] = useState<UpdateStatus | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
   const totalPnL = useMemo(() => positions.reduce((sum, position) => sum + position.unrealized_pl, 0), [positions]);
   const provenance = resolveDataProvenance(readiness, runtime.demo_mode, connection);
+
+  const checkForUpdate = async (refresh = true) => {
+    if (runtime.runtime !== "desktop") return;
+    setCheckingUpdate(true);
+    try {
+      setUpdate(await updateApi.status(refresh));
+    } catch (err) {
+      setToast(`Update check failed: ${messageOf(err)}`);
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
 
   useEffect(() => {
     if (!toast) return;
@@ -703,6 +728,10 @@ export default function App() {
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
   }, []);
+
+  useEffect(() => {
+    if (runtime.runtime === "desktop") void checkForUpdate(false);
+  }, [runtime.runtime]);
 
   const handleKill = async () => {
     const next = !mode.kill_switch_active;
@@ -733,7 +762,7 @@ export default function App() {
   else if (page === "Agent Lab") content = <AgentLabPage onTrade={(symbol) => navigate("Trading", symbol)} />;
   else if (page === "Alerts") content = <AlertsPage />;
   else if (page === "Audit") content = <AuditPage />;
-  else if (page === "Settings") content = <SettingsPage mode={mode} runtime={runtime} readiness={readiness} onKill={() => setDialog("kill")} />;
+  else if (page === "Settings") content = <SettingsPage mode={mode} runtime={runtime} readiness={readiness} update={update} checkingUpdate={checkingUpdate} onCheckUpdate={() => checkForUpdate(true)} onInstallUpdate={() => setDialog("update")} onKill={() => setDialog("kill")} />;
   else content = <>
     <ReadinessStrip readiness={readiness} />
     <div className="summary-line"><div><span>Portfolio status</span><strong className="positive"><Activity size={14} /> Healthy</strong></div><div><span>Unrealized P&amp;L</span><strong className={totalPnL >= 0 ? "positive" : "negative"}>{totalPnL >= 0 ? "+" : ""}{money(totalPnL)}</strong></div><div><span>Last sync</span><strong>Just now</strong></div></div>
@@ -752,6 +781,7 @@ export default function App() {
         <Topbar provenance={provenance} mode={mode.mode} title={page} onMenu={() => setMobileNav(true)} onNotice={() => navigate("Alerts")} />
         <main>
           {error && <div className="demo-banner" role="status"><Activity size={15} /><span>{error}</span><button onClick={() => void reload()}>Retry</button></div>}
+          {update?.update_available && <div className="update-banner" role="status"><Download size={15} /><span>Financier v{update.latest_version} is available. The verified installer is ready.</span><button onClick={() => setDialog("update")}>Review update</button></div>}
           {content}
           <footer className="workspace-footer" aria-label="Application runtime status">
             <div className="runtime-cluster">
@@ -766,6 +796,7 @@ export default function App() {
       </div>
       {dialog === "proposal" && <ProposalDialog onClose={() => setDialog(null)} />}
       {dialog === "kill" && <KillDialog active={mode.kill_switch_active} onClose={() => setDialog(null)} onConfirm={handleKill} />}
+      {dialog === "update" && update?.update_available && <UpdateDialog update={update} onClose={() => setDialog(null)} onConfirm={async () => { try { const result = await updateApi.install(); setToast(result.message); } catch (err) { setToast(`Update not installed: ${messageOf(err)}`); } setDialog(null); }} />}
       {toast && <div className="toast" role="status"><Check size={16} /><span>{toast}</span><button onClick={() => setToast(null)} aria-label="Dismiss"><X size={14} /></button></div>}
     </div>
   );

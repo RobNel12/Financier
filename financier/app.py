@@ -29,6 +29,7 @@ from .trade_updates import (
     TradeUpdateStreamManager,
 )
 from .trading import TradingConfig, TradingEngine, set_engine
+from .updater import UpdateService
 
 log = get_logger(__name__)
 
@@ -132,6 +133,8 @@ async def lifespan(app: FastAPI):
         )
     data_dir = Path(getattr(app.state, "data_dir", Path("./data")))
     data_dir.mkdir(parents=True, exist_ok=True)
+    if app.state.desktop_mode and app.state.update_service is None:
+        app.state.update_service = UpdateService(data_dir, __version__)
     configure_logging(
         settings.log_level,
         settings.app_env,
@@ -231,6 +234,7 @@ def create_app(
     desktop_token: str | None = None,
     data_dir: Path | None = None,
     static_dir: Path | None = None,
+    update_service: UpdateService | None = None,
 ) -> FastAPI:
     if desktop_mode and not desktop_token:
         raise ValueError("desktop_token is required in desktop mode")
@@ -243,6 +247,7 @@ def create_app(
     )
     app.state.desktop_mode = desktop_mode
     app.state.data_dir = data_dir or Path("./data")
+    app.state.update_service = update_service if desktop_mode else None
 
     @app.exception_handler(ProviderAPIError)
     async def provider_api_error_handler(_request, exc: ProviderAPIError):
@@ -275,7 +280,7 @@ def create_app(
     )
 
     # Import routers after app creation to avoid circular imports
-    from .api import alerts, audit, backtest, indicators, market, risk, strategies, trading
+    from .api import alerts, audit, backtest, indicators, market, risk, strategies, trading, updates
 
     app.include_router(market.router, prefix="/api/v1/market", tags=["market"])
     app.include_router(indicators.router, prefix="/api/v1/indicators", tags=["indicators"])
@@ -285,6 +290,7 @@ def create_app(
     app.include_router(alerts.router, prefix="/api/v1/alerts", tags=["alerts"])
     app.include_router(trading.router, prefix="/api/v1/trading", tags=["trading"])
     app.include_router(audit.router, prefix="/api/v1/audit", tags=["audit"])
+    app.include_router(updates.router, prefix="/api/v1/updates", tags=["updates"])
 
     @app.get("/api/v1/runtime")
     async def runtime_status():

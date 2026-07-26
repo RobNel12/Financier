@@ -70,6 +70,20 @@ until the user creates `%LOCALAPPDATA%\Financier\.env` with paper credentials.
 The build is currently unsigned, so Windows SmartScreen may show an unknown-publisher
 warning. Code signing should be added before distributing the installer broadly.
 
+### Automatic desktop updates
+
+The installed Windows app checks the repository's latest stable GitHub Release at
+startup. When a newer semantic version is available, a banner and the Settings page
+offer a one-click update. Installation always requires explicit confirmation.
+
+Before launch, Financier restricts downloads to the exact
+`RobNel12/Financier` release path and verifies the installer against both
+`SHA256SUMS.txt` and GitHub's asset digest. The silent per-user installer closes and
+restarts Financier while preserving configuration, trading state, logs, and audit data
+under `%LOCALAPPDATA%\Financier`. Installer-managed Windows builds can install the
+update; portable, browser/server, and source-development sessions cannot launch an
+installer.
+
 ### Server prerequisites
 - Python 3.11+
 - Docker + Docker Compose (for Postgres/Redis)
@@ -311,7 +325,7 @@ financier-dashboard/
 ## Testing
 
 ```bash
-# All tests (62 tests)
+# All tests (137 tests)
 uv run pytest tests -q
 
 # Specific module

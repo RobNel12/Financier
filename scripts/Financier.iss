@@ -1,5 +1,5 @@
 #ifndef MyAppVersion
-  #define MyAppVersion "0.2.0"
+  #define MyAppVersion "0.3.0"
 #endif
 
 #define MyAppName "Financier"
@@ -46,6 +46,9 @@ Source: "{#ProjectRoot}\.env.template"; DestDir: "{localappdata}\Financier"; Des
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
 Name: "{autoprograms}\{#MyAppName}\Open configuration folder"; Filename: "{sys}\explorer.exe"; Parameters: "{localappdata}\Financier"
+
+[Registry]
+Root: HKCU; Subkey: "Software\Financier"; ValueType: string; ValueName: "InstallLocation"; ValueData: "{app}"; Flags: uninsdeletevalue
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName}"; Flags: nowait postinstall skipifsilent

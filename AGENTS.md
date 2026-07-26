@@ -26,7 +26,7 @@ docker-compose up --build
 
 All tests pass in demo mode (no external credentials):
 ```bash
-uv run pytest tests -q  # 93 tests pass
+uv run pytest tests -q  # 137 tests pass
 ```
 
 ## Architecture
@@ -319,7 +319,7 @@ Append-only JSONL (`AuditStore`). Each event: `id, ts, category, actor, action, 
 ## Testing
 
 ```bash
-pytest tests/ -v              # All 56 tests
+pytest tests/ -v              # All 137 tests
 pytest tests/test_risk.py -v  # Specific module
 pytest --cov=financier --cov-report=term-missing
 ```
@@ -430,6 +430,7 @@ financier-dashboard/
 │   ├── risk.py
 │   ├── alerts.py
 │   ├── trading.py
+│   ├── updater.py
 │   ├── trade_updates.py
 │   ├── audit.py
 │   ├── market/
@@ -445,7 +446,8 @@ financier-dashboard/
 │       ├── risk.py
 │       ├── alerts.py
 │       ├── trading.py
-│       └── audit.py
+│       ├── audit.py
+│       └── updates.py
 └── tests/
     ├── test_indicators.py
     ├── test_risk.py
@@ -455,9 +457,10 @@ financier-dashboard/
     ├── test_api_integration.py
     ├── test_market_stream.py
     ├── test_trade_updates.py
-    └── test_schemas.py
+    ├── test_schemas.py
+    └── test_updater.py
 ```
 
 ---
 
-**This document + the codebase + 100 passing tests = complete context for continuation.**
+**This document + the codebase + 137 passing tests = complete context for continuation.**
