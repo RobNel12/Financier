@@ -13,6 +13,8 @@ from financier.api.alerts import (
     create_alert,
     delete_alert,
 )
+from financier.audit import AuditStore
+from financier.catalog import CatalogStore, NullCatalogRepository
 from financier.market.demand import StreamDemandCoordinator
 from financier.market.stream import SubscriptionPriority
 
@@ -103,7 +105,15 @@ def test_demand_requires_both_market_stream_managers():
 @pytest.mark.asyncio
 async def test_alert_create_and_delete_refresh_long_lived_stream_demand():
     coordinator = CapturingCoordinator()
-    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(stream_demand=coordinator)))
+    request = SimpleNamespace(
+        app=SimpleNamespace(
+            state=SimpleNamespace(
+                stream_demand=coordinator,
+                catalog_store=CatalogStore(NullCatalogRepository()),
+                audit_store=AuditStore(),
+            )
+        )
+    )
     created = await create_alert(
         AlertRuleRequest(
             name="Watch NVDA",

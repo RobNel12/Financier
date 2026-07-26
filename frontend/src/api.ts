@@ -257,7 +257,7 @@ export function useDashboardData() {
   const [connection, setConnection] = useState<ConnectionState>("reconnecting");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [runtime, setRuntime] = useState<RuntimeStatus>({ runtime: desktopToken ? "desktop" : "server", version: "0.3.0", environment: "paper", demo_mode: true });
+  const [runtime, setRuntime] = useState<RuntimeStatus>({ runtime: desktopToken ? "desktop" : "server", version: "0.4.0", environment: "paper", demo_mode: true });
   const [readiness, setReadiness] = useState<MarketReadiness | null>(null);
   const retryRef = useRef(0);
   const streamStateRef = useRef<string | null>(null);
@@ -440,6 +440,16 @@ export interface Strategy {
   status: string;
 }
 
+export interface StrategyDraft {
+  name: string;
+  symbols: string[];
+  timeframe: string;
+  entry_conditions: Array<{ indicator: string; operator: string; value: number | string }>;
+  exit_conditions: Array<{ indicator: string; operator: string; value: number | string }>;
+  position_sizing: { method: string; value: number; max_positions: number };
+  risk_controls: { stop_loss_pct?: number | null; take_profit_pct?: number | null; max_holding_bars?: number | null; cooldown_bars: number };
+}
+
 export interface StrategyEvaluation {
   signal: null | { strategy_id: string; symbol: string; side: string; timestamp: string; price: number; reason: string };
   message?: string;
@@ -494,7 +504,12 @@ export const riskApi = {
 
 export const strategyApi = {
   list: () => request<Strategy[]>("/strategies"),
+  create: (draft: StrategyDraft) => request<Strategy>("/strategies", {
+    method: "POST",
+    body: JSON.stringify(draft),
+  }),
   evaluate: (id: string, symbol: string) => request<StrategyEvaluation>(`/strategies/${encodeURIComponent(id)}/evaluate/${encodeURIComponent(symbol)}`, { method: "POST" }),
+  remove: (id: string) => request<{ status: string }>(`/strategies/${encodeURIComponent(id)}`, { method: "DELETE" }),
 };
 
 export const alertApi = {

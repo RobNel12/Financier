@@ -27,7 +27,9 @@ Set-ExecutionPolicy -Scope Process Bypass
 The launcher prepares dependencies, builds the UI, and opens Financier in its own
 native window. Its loopback engine starts automatically on an available port and
 stops when the window closes. Mutable desktop data is stored in
-`%LOCALAPPDATA%\Financier`.
+`%LOCALAPPDATA%\Financier`. Atomic `trading-state.json` and `catalog-state.json`
+snapshots preserve paper safety state plus custom strategy and alert definitions;
+credentials and live authority are never stored in either snapshot.
 
 Desktop runtime logs are written to `%LOCALAPPDATA%\Financier\financier.log`.
 If startup fails before the engine is available, the complete traceback is saved
@@ -325,7 +327,7 @@ financier-dashboard/
 ## Testing
 
 ```bash
-# All tests (137 tests)
+# All tests (144 tests)
 uv run pytest tests -q
 
 # Specific module

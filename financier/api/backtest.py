@@ -1,18 +1,16 @@
 """Backtesting API endpoints."""
 
-from datetime import datetime, timedelta, timezone
-from decimal import Decimal
-from typing import Optional
-from uuid import uuid4
+from datetime import UTC, datetime, timedelta
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
-from ..config import get_settings
+from ..backtest import BacktestConfig, run_backtest
+from ..catalog import CatalogStore
 from ..market import MarketDataProvider
-from ..models import PriceBar, Timeframe
-from ..strategies import TradingStrategy, starter_strategies
-from ..backtest import BacktestConfig, run_backtest, BacktestResult
+from ..models import Timeframe
+from ..strategies import starter_strategies
 
 router = APIRouter()
 
@@ -21,17 +19,12 @@ def get_market_provider(request: Request) -> MarketDataProvider:
     return request.app.state.market_provider
 
 
-_strategies: dict[str, TradingStrategy] = {}
-for s in starter_strategies():
-    _strategies[s.id] = s
-
-
 class BacktestRequest(BaseModel):
     strategy_id: str
     symbol: str
     timeframe: Timeframe = Timeframe.DAY_1
-    start_date: Optional[str] = None  # ISO date
-    end_date: Optional[str] = None
+    start_date: str | None = None  # ISO date
+    end_date: str | None = None
     initial_cash: float = 100_000
     slippage_bps: float = 5.0
     fee_bps: float = 1.0
@@ -70,13 +63,31 @@ class BacktestResponse(BaseModel):
 
 
 @router.post("", response_model=BacktestResponse, status_code=201)
-async def run_backtest_endpoint(req: BacktestRequest, provider: MarketDataProvider = Depends(get_market_provider)):
-    strategy = _strategies.get(req.strategy_id)
+async def run_backtest_endpoint(
+    req: BacktestRequest,
+    request: Request,
+    provider: Annotated[MarketDataProvider, Depends(get_market_provider)],
+):
+    catalog: CatalogStore = request.app.state.catalog_store
+    strategy = catalog.get_strategy(req.strategy_id)
+    if strategy is None:
+        strategy = next(
+            (item for item in starter_strategies() if item.id == req.strategy_id),
+            None,
+        )
     if not strategy:
         raise HTTPException(404, "Strategy not found")
 
-    end = datetime.fromisoformat(req.end_date.replace("Z", "+00:00")) if req.end_date else datetime.now(timezone.utc)
-    start = datetime.fromisoformat(req.start_date.replace("Z", "+00:00")) if req.start_date else end - timedelta(days=365)
+    end = (
+        datetime.fromisoformat(req.end_date.replace("Z", "+00:00"))
+        if req.end_date
+        else datetime.now(UTC)
+    )
+    start = (
+        datetime.fromisoformat(req.start_date.replace("Z", "+00:00"))
+        if req.start_date
+        else end - timedelta(days=365)
+    )
 
     bars = await provider.get_historical_bars(req.symbol.upper(), req.timeframe, start, end)
     if len(bars) < 60:
@@ -103,7 +114,10 @@ async def run_backtest_endpoint(req: BacktestRequest, provider: MarketDataProvid
             "fee_bps": cfg.fee_bps,
         },
         equity_curve=[{"timestamp": t.isoformat(), "equity": v} for t, v in result.equity_curve],
-        drawdown_curve=[{"timestamp": t.isoformat(), "drawdown": v} for t, v in result.drawdown_curve],
+        drawdown_curve=[
+            {"timestamp": t.isoformat(), "drawdown": v}
+            for t, v in result.drawdown_curve
+        ],
         monthly_returns=result.monthly_returns,
         fills=[{
             "timestamp": f.timestamp.isoformat(),

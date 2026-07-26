@@ -40,14 +40,14 @@ flowchart LR
 |---|---|---|
 | Windows host | `financier/desktop.py` | Native WebView2 window, ephemeral loopback server lifecycle, LocalAppData storage and per-launch session token |
 | Dashboard | `frontend/` | Implemented; API-backed account, positions, mode and shared market stream with labeled demo, stale and reconnecting states |
-| API composition | `financier/app.py`, `financier/api/` | Implemented; eight REST routers, one market WebSocket route and broker-stream health |
+| API composition | `financier/app.py`, `financier/api/` | Implemented; nine REST routers, one market WebSocket route and broker-stream health |
 | Market providers | `financier/market/` | Demo provider, Alpaca stock/crypto REST adapter, shared upstream managers and prioritized demand coordinator implemented |
 | Indicators and strategies | `indicators.py`, `strategies.py` | Deterministic implementation with seven starter strategies |
 | Backtesting | `backtest.py` | Look-ahead-safe strategy evaluation and next-bar signal execution |
 | Risk policy | `risk.py` | Synchronous, deterministic, fail-closed pre-trade gate |
 | Execution | `trading.py`, `trade_updates.py` | Shared engine, demo ledger, Alpaca paper adapter, paper trade-update stream and reconciled broker state |
 | Audit | `audit.py` | Thread-safe JSONL store with nested secret redaction |
-| Alerts and custom strategies | `alerts.py`, API modules | Evaluation implemented; definitions remain in process memory |
+| Alerts and custom strategies | `catalog.py`, `alerts.py`, API modules | App-scoped definitions persist atomically in standalone mode |
 | PostgreSQL and Redis | `docker-compose.yml` | Services declared but not connected to application repositories |
 | AI agents | Dashboard concept and audit helpers | No model runtime or server-side AI tool layer yet |
 
@@ -152,17 +152,17 @@ cannot.
 ## Persistence and process model
 
 The standalone application persists versioned, non-secret trading state through
-a narrow repository contract. The first adapter atomically replaces a local JSON
+narrow repository contracts. The trading adapter atomically replaces a local JSON
 snapshot containing paper proposals, risk policy, analysis/paper mode, kill-switch
-and paper-test flags, and the portfolio equity high-water mark. Corrupt,
-unknown-version or live-bearing state fails startup closed. Credentials and live
-authorization are never serialized. Audit events continue to persist separately
-as append-only JSONL.
+and paper-test flags, and the portfolio equity high-water mark. A separate catalog
+adapter atomically preserves custom strategy and alert definitions. Corrupt,
+unknown-version, non-executable or live-bearing state fails startup closed.
+Credentials and live authorization are never serialized. Audit events continue to
+persist separately as append-only JSONL.
 
-This adapter makes ordinary single-process desktop restarts durable; it is not a
-multi-worker database. Strategies and alerts remain memory resident. PostgreSQL
-repositories, Redis coordination, scheduled evaluation, distributed cooldowns,
-backup and restore remain Milestone 2 work.
+These adapters make ordinary single-process desktop restarts durable; they are not
+a multi-worker database. PostgreSQL repositories, Redis coordination, scheduled
+evaluation, distributed cooldowns, backup and restore remain Milestone 2 work.
 
 ## Non-negotiable invariants
 
