@@ -65,6 +65,36 @@ npm run preview
 
 The static production output is written to `frontend/dist`.
 
+## End-to-end tests
+
+The Playwright suite starts an isolated FastAPI process and the Vite development
+server automatically. The API is forced into deterministic demo/analysis mode,
+live trading is disabled, and test state is stored in an operating-system
+temporary directory.
+
+```powershell
+Set-Location .\frontend
+npm run test:e2e
+```
+
+Useful variants:
+
+```powershell
+npm run test:e2e:headed
+npm run test:e2e:debug
+npm run test:e2e:report
+```
+
+The suite covers API health, every workspace route, browser/runtime errors,
+market-to-ticket navigation, analysis-mode execution safeguards, strategy and
+alert lifecycle operations, and mobile navigation. Failure screenshots, video,
+traces, and diagnostics are written to `frontend/test-results`.
+
+The `Playwright end-to-end` GitHub Actions workflow also runs on matching pull
+requests, pushes to `master`, manual dispatches, and weekday schedules. Scheduled
+or manual failures upload a 30-day evidence artifact and create or update a
+fingerprinted GitHub Issue labeled `automated-e2e` and `needs-codex-fix`.
+
 ## Configuration
 
 HTTP and WebSocket requests use the current origin by default. Set `VITE_API_URL`
