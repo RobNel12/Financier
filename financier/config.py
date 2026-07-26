@@ -59,6 +59,7 @@ class Settings(BaseSettings):
     # Persistence
     database_url: str = "postgresql+psycopg://financier:financier@localhost:5432/financier"
     redis_url: str = "redis://localhost:6379/0"
+    persist_local_state: bool = True
 
     # App
     app_env: Literal["development", "staging", "production"] = "development"

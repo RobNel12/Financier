@@ -31,6 +31,9 @@ npm run build --prefix frontend
 
 # Local Windows application
 .\Start-Financier.ps1
+
+# Opt-in real Alpaca paper restart/reconnect drill
+uv run financier-paper-smoke --confirm PLACE_ONE_REVERSIBLE_PAPER_ORDER
 ```
 
 ## Testing boundaries
@@ -39,6 +42,8 @@ npm run build --prefix frontend
 - HTTP adapters use `httpx.MockTransport`; they do not require broker credentials.
 - API integration tests use FastAPI `TestClient` and the demo providers.
 - Provider smoke tests must be opt-in, paper-only and excluded from default CI.
+- The real paper drill must retain its explicit confirmation, low-value order cap,
+  exact paper-host validation and best-effort cancellation.
 - WebSocket tests should cover reconnects, stale data, ordering and slow clients.
 
 ## Documentation discipline

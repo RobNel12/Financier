@@ -13,6 +13,7 @@ from financier.trading import reset_engine
 @pytest.fixture(autouse=True)
 def isolate_tests_from_local_broker_configuration(monkeypatch, tmp_path):
     monkeypatch.setenv("FINANCIER_ENV_FILE", str(tmp_path / "no-local-env-file"))
+    monkeypatch.setenv("PERSIST_LOCAL_STATE", "false")
     get_settings.cache_clear()
     reset_engine()
     yield

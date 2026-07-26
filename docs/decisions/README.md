@@ -14,6 +14,11 @@ Use an ADR for decisions that are difficult to reverse or affect multiple layers
 
 The original choices—four-layer separation, deterministic risk authority, structured strategies, `Decimal` money and paper/live isolation—are recorded in [`DESIGN.md`](../../DESIGN.md). New ADRs should refine or supersede those choices rather than duplicate them.
 
+Recorded decisions:
+
+- [ADR-0001](0001-shared-market-stream-manager.md) — shared Alpaca market streams.
+- [ADR-0002](0002-local-trading-state-repository.md) — repository-backed local trading state.
+
 ## Proposed ADR queue
 
 - Persistence library and migration strategy.

@@ -1,6 +1,6 @@
 # Project State
 
-**Snapshot date:** 2026-07-22
+**Snapshot date:** 2026-07-25
 **Application version:** 0.1.0
 **Default mode:** Demo market data with paper execution semantics
 
@@ -8,7 +8,7 @@
 
 | Check | Result |
 |---|---|
-| Backend suite | `uv run pytest tests -q` — 100 passing tests |
+| Backend suite | `uv run pytest tests -q` — 126 passing tests |
 | Frontend production build | `npm run build` — successful |
 | Browser acceptance | Playwright — all 9 workspaces and staged paper order/close flow pass |
 | PowerShell launcher syntax | Successful parser check |
@@ -29,6 +29,12 @@
   preflight states that never label simulated prices as live information.
 - Paper-only Alpaca trade-update stream using binary JSON frames, authenticated
   `trade_updates` subscription, heartbeat monitoring and bounded reconnect backoff.
+- Explicit operator reconnect hook plus an opt-in real paper drill that creates one
+  capped non-marketable crypto order, verifies broker uniqueness through reconnect
+  and two application restarts, cancels it and retains audit evidence.
+- Versioned trading-state repository with atomic local replacement, fail-closed
+  schema loading and restart durability for paper proposals, risk policy,
+  analysis/paper mode, kill-switch and paper-test flags, and portfolio peak.
 - Atomic broker reconciliation cache seeded at startup and refreshed on every stream
   reconnect, with idempotent order/fill handling across reconnects and API restarts.
 - Deterministic indicators, seven starter strategies and next-bar backtesting.
@@ -51,9 +57,9 @@
 | Priority | Gap | Consequence |
 |---|---|---|
 | P0 | Live mode has gates but no separate live-provider switch | Live execution is not operational and must remain disabled |
-| P1 | Strategies, alerts, policies and mode state are in memory | Restart loses configuration |
+| P1 | Strategies and alerts remain in memory | Restart still loses those definitions |
 | P1 | No authentication, authorization, MFA, CSRF or rate limiting | Service is suitable only for trusted local development |
-| P1 | Portfolio peak and proposal state are process-local | Restart loses the drawdown high-water mark and unsubmitted proposals |
+| P1 | Local trading-state persistence is single-process | Multiple API workers can race until PostgreSQL/locking is implemented |
 | P1 | Agent Lab has structured proposal drafting but no server-side model tools | AI research/evidence generation is still illustrative |
 | P2 | Alert delivery channels are schemas only | Alerts can be evaluated/tested but not reliably delivered |
 | P2 | Sector exposure and price-deviation policy are incomplete | Two documented risk controls are not fully enforced |
@@ -62,11 +68,12 @@
 
 1. Read [architecture.md](architecture.md) and [MILESTONES.md](MILESTONES.md).
 2. Run both verification commands from the table above.
-3. Add an opt-in paper-account smoke test; keep the default suite deterministic and
-   prevent every automated test from selecting the live host.
-4. Persist proposals, policy/mode state and the portfolio drawdown high-water mark.
-5. Add authentication/CSRF/rate limiting before any non-local deployment.
-6. Keep `ENABLE_LIVE_TRADING=false` throughout development.
+3. Add PostgreSQL migrations and a trading-state repository adapter behind the
+   existing engine contract.
+4. Persist strategies and alerts, then add Redis coordination and deduplication.
+5. Exercise backup and restore in a disposable environment.
+6. Add authentication/CSRF/rate limiting before any non-local deployment.
+7. Keep `ENABLE_LIVE_TRADING=false` throughout development.
 
 ## Safety notes
 

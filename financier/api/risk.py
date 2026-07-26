@@ -97,7 +97,8 @@ def _policy_response(policy: RiskPolicy) -> RiskPolicyResponse:
 
 @router.post("/policy", response_model=RiskPolicyResponse)
 async def update_risk_policy(req: RiskPolicyUpdate):
-    policy = get_engine().risk_policy
+    engine = get_engine()
+    policy = engine.risk_policy
     decimal_fields = {
         "max_order_notional",
         "max_position_percent",
@@ -111,6 +112,7 @@ async def update_risk_policy(req: RiskPolicyUpdate):
             setattr(policy, name, Decimal(str(value)))
         else:
             setattr(policy, name, value)
+    engine.persist_state()
     return _policy_response(policy)
 
 

@@ -59,6 +59,11 @@ from .models import (
     TradingAccount,
     ValidatedOrder,
 )
+from .persistence import (
+    NullTradingStateRepository,
+    TradingStateRepository,
+    TradingStateSnapshot,
+)
 from .risk import RiskPolicy, default_risk_policy, evaluate_order
 from .trade_updates import BrokerReconciliationService
 
@@ -120,15 +125,31 @@ class TradingEngine:
         config: Optional[TradingConfig] = None,
         audit_store: Optional[AuditStore] = None,
         reconciliation: Optional[BrokerReconciliationService] = None,
+        state_repository: TradingStateRepository | None = None,
     ):
         self.market = market_provider or get_demo_market_provider()
         self.trading = trading_provider or get_demo_trading_provider()
         self.config = config or TradingConfig()
         self.audit = audit_store or get_audit_store()
         self.reconciliation = reconciliation
+        self.state_repository = state_repository or NullTradingStateRepository()
         self._risk_policy = self.config.risk_policy
         self._proposals: dict[str, TradeProposal] = {}
         self._portfolio_peak: Decimal | None = None
+        restored = self.state_repository.load()
+        if restored is not None:
+            self.config.mode = restored.mode
+            self.config.paper_test_passed = restored.paper_test_passed
+            self.config.kill_switch_active = restored.kill_switch_active
+            self.config.live_authorized = False
+            self.config.live_activation_ts = None
+            self._risk_policy = restored.risk_policy
+            self.config.risk_policy = restored.risk_policy
+            self._proposals = {
+                proposal.id: proposal.model_copy(deep=True)
+                for proposal in restored.proposals
+            }
+            self._portfolio_peak = restored.portfolio_peak
 
     @property
     def risk_policy(self) -> RiskPolicy:
@@ -137,6 +158,27 @@ class TradingEngine:
     @risk_policy.setter
     def risk_policy(self, policy: RiskPolicy) -> None:
         self._risk_policy = policy
+        self.config.risk_policy = policy
+        self._persist_state()
+
+    def persist_state(self) -> None:
+        """Persist in-place policy changes made through the API."""
+        self._persist_state()
+
+    def _persist_state(self) -> None:
+        self.state_repository.save(
+            TradingStateSnapshot(
+                mode=self.config.mode,
+                paper_test_passed=self.config.paper_test_passed,
+                kill_switch_active=self.config.kill_switch_active,
+                risk_policy=self._risk_policy,
+                proposals=tuple(
+                    proposal.model_copy(deep=True)
+                    for proposal in self._proposals.values()
+                ),
+                portfolio_peak=self._portfolio_peak,
+            )
+        )
 
     async def get_account(self) -> TradingAccount:
         if self.reconciliation is not None:
@@ -170,6 +212,7 @@ class TradingEngine:
         )
         if self._portfolio_peak is None or account.equity > self._portfolio_peak:
             self._portfolio_peak = account.equity
+            self._persist_state()
         peak = self._portfolio_peak or account.equity
         drawdown_pct = (
             float((peak - account.equity) / peak * Decimal("100")) if peak > 0 else 0.0
@@ -224,6 +267,7 @@ class TradingEngine:
             environment="paper",
             correlation_id=proposal.correlation_id,
         )
+        self._persist_state()
         return proposal.model_copy(deep=True)
 
     def get_proposal(self, proposal_id: str) -> TradeProposal | None:
@@ -252,6 +296,7 @@ class TradingEngine:
         proposal.approved_by = actor
         proposal.updated_at = datetime.now(timezone.utc)
         emit_user_approval(self.audit, proposal.id, True, actor, "paper")
+        self._persist_state()
 
         try:
             allowed, reasons, submitted = await self.validate_and_submit(
@@ -269,15 +314,18 @@ class TradingEngine:
                 environment="paper",
                 correlation_id=proposal.correlation_id,
             )
+            self._persist_state()
             raise
         proposal.risk_allowed = allowed
         proposal.risk_reasons = reasons
         proposal.updated_at = datetime.now(timezone.utc)
         if not allowed or submitted is None:
             proposal.status = ProposalStatus.blocked
+            self._persist_state()
             return proposal.model_copy(deep=True), None
         proposal.status = ProposalStatus.submitted
         proposal.order_id = submitted.id
+        self._persist_state()
         return proposal.model_copy(deep=True), submitted
 
     def reject_proposal(self, proposal_id: str, actor: str = "api_user") -> TradeProposal:
@@ -289,6 +337,7 @@ class TradingEngine:
         proposal.status = ProposalStatus.rejected
         proposal.updated_at = datetime.now(timezone.utc)
         emit_user_approval(self.audit, proposal.id, False, actor, "paper")
+        self._persist_state()
         return proposal.model_copy(deep=True)
 
     async def validate_and_submit(
@@ -381,6 +430,7 @@ class TradingEngine:
 
     async def activate_kill_switch(self, actor: str, reason: str) -> int:
         self.config.kill_switch_active = True
+        self._persist_state()
         env = "live" if self.config.mode == "live" else "paper"
         emit_kill_switch(self.audit, actor, reason, env)
         canceled = 0
@@ -397,6 +447,7 @@ class TradingEngine:
 
     def deactivate_kill_switch(self) -> None:
         self.config.kill_switch_active = False
+        self._persist_state()
 
     def set_mode(self, new_mode: str, actor: str = "system") -> bool:
         """Change trading mode. Live transition requires full activation flow."""
@@ -418,10 +469,12 @@ class TradingEngine:
             if new_mode != "live":
                 self.config.live_authorized = False
             emit_trading_mode_change(self.audit, old, new_mode, actor)
+            self._persist_state()
         return True
 
     def record_paper_test_passed(self) -> None:
         self.config.paper_test_passed = True
+        self._persist_state()
 
 
 # Singleton for the API layer
