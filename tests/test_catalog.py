@@ -227,8 +227,21 @@ def test_strategy_api_rejects_non_executable_definition(tmp_path: Path):
                 "risk_controls": {},
             },
         )
+        alert_response = client.post(
+            "/api/v1/alerts",
+            json={
+                "name": "Invalid alert",
+                "symbols": ["AAPL"],
+                "condition": {
+                    "type": "imaginary_event",
+                    "operator": "above",
+                    "threshold": 1,
+                },
+            },
+        )
 
     assert response.status_code == 422
+    assert alert_response.status_code == 422
 
 
 def test_catalog_write_failures_return_explicit_service_unavailable(tmp_path: Path):

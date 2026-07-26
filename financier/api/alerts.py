@@ -2,7 +2,7 @@
 
 from collections.abc import Iterable
 from datetime import UTC, datetime, time, timedelta
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -18,10 +18,12 @@ from ..alerts import (
 )
 from ..audit import emit
 from ..catalog import CatalogStateError, CatalogStore
+from ..logging import get_logger
 from ..market import MarketDataProvider
 from ..models import MarketSnapshot, PriceBar, Timeframe
 
 router = APIRouter()
+log = get_logger(__name__)
 
 
 def get_market_provider(request: Request) -> MarketDataProvider:
@@ -50,10 +52,27 @@ class AlertChannelRequest(BaseModel):
 
 
 class AlertConditionRequest(BaseModel):
-    type: str
+    type: Literal[
+        "price",
+        "pct_move_from_open",
+        "volume_spike",
+        "rvol_spike",
+        "sma_cross",
+        "rsi",
+        "bb_event",
+        "macd_cross",
+        "portfolio_loss",
+        "position_drawdown",
+        "daily_loss",
+        "fill",
+        "rejection",
+        "stale_data",
+        "feed_disconnect",
+        "risk_violation",
+    ]
     symbol: str | None = None
     operator: AlertOperator
-    threshold: float = 0.0
+    threshold: float = Field(default=0.0, allow_inf_nan=False)
     field: str | None = None
 
 
@@ -61,8 +80,8 @@ class AlertRuleRequest(BaseModel):
     name: str = Field(min_length=1, max_length=160)
     symbols: list[str] = Field(default_factory=list)
     condition: AlertConditionRequest
-    evaluation_frequency_seconds: int = 60
-    cooldown_seconds: int = 300
+    evaluation_frequency_seconds: int = Field(default=60, ge=1)
+    cooldown_seconds: int = Field(default=300, ge=0)
     channels: list[AlertChannelRequest] = Field(
         default_factory=lambda: [AlertChannelRequest(kind="in_app")]
     )
@@ -96,6 +115,25 @@ class AlertTriggerResponse(BaseModel):
     severity: str
     observed_value: float
     message: str
+
+
+async def refresh_alert_stream_demand(request: Request, store: CatalogStore) -> None:
+    """Best-effort stream refresh after the catalog commit is authoritative."""
+    coordinator = request.app.state.stream_demand
+    if coordinator is None:
+        return
+    try:
+        await coordinator.update_alerts(active_alert_symbols(store.list_alerts()))
+    except Exception as exc:
+        log.warning("Alert stream demand refresh failed", error=str(exc))
+        emit(
+            request.app.state.audit_store,
+            category="market_data",
+            action="alert_demand_sync_failed",
+            actor="system",
+            payload={"error_type": type(exc).__name__},
+            environment="paper",
+        )
 
 
 @router.get("", response_model=list[AlertRuleResponse])
@@ -175,9 +213,7 @@ async def create_alert(req: AlertRuleRequest, request: Request):
         payload={"alert_id": r.id, "enabled": r.enabled},
         environment="paper",
     )
-    coordinator = request.app.state.stream_demand
-    if coordinator is not None:
-        await coordinator.update_alerts(active_alert_symbols(store.list_alerts()))
+    await refresh_alert_stream_demand(request, store)
     return _to_response(r)
 
 
@@ -229,9 +265,7 @@ async def delete_alert(alert_id: str, request: Request):
         payload={"alert_id": alert_id},
         environment="paper",
     )
-    coordinator = request.app.state.stream_demand
-    if coordinator is not None:
-        await coordinator.update_alerts(active_alert_symbols(store.list_alerts()))
+    await refresh_alert_stream_demand(request, store)
     return {"status": "deleted"}
 
 

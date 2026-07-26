@@ -131,3 +131,27 @@ async def test_alert_create_and_delete_refresh_long_lived_stream_demand():
 
     await delete_alert(created.id, request)  # type: ignore[arg-type]
     assert "NVDA" not in coordinator.alert_updates[-1]
+
+    class FailingCoordinator:
+        async def update_alerts(self, _symbols: list[str]) -> None:
+            raise ConnectionError("simulated stream outage")
+
+    request.app.state.stream_demand = FailingCoordinator()
+    persisted = await create_alert(
+        AlertRuleRequest(
+            name="Persist despite stream outage",
+            symbols=["AAPL"],
+            condition=AlertConditionRequest(
+                type="price",
+                symbol="AAPL",
+                operator=AlertOperator.above,
+                threshold=200,
+            ),
+        ),
+        request,  # type: ignore[arg-type]
+    )
+    assert request.app.state.catalog_store.get_alert(persisted.id) is not None
+    assert any(
+        event.action == "alert_demand_sync_failed"
+        for event in request.app.state.audit_store.all()
+    )
