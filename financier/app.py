@@ -238,7 +238,7 @@ def create_app(
     app = FastAPI(
         title="Financier API",
         description="Financial intelligence dashboard backend",
-        version="0.1.0",
+        version=__version__,
         lifespan=lifespan,
     )
     app.state.desktop_mode = desktop_mode
