@@ -391,16 +391,27 @@ class TradeUpdateStreamManager:
 
     async def close(self) -> None:
         self._stop.set()
-        if self._connection is not None:
-            with suppress(Exception):
-                await self._connection.close()
         if self._task is not None:
             self._task.cancel()
             with suppress(asyncio.CancelledError):
                 await self._task
+        if self._connection is not None:
+            with suppress(Exception):
+                await self._connection.close()
         self._task = None
         self._connection = None
         self._status = "stopped"
+
+    async def request_reconnect(self, *, reason: str = "diagnostic_drill") -> None:
+        """Close the active paper stream so the normal reconnect path is exercised."""
+        if self._task is None or self._task.done() or self._stop.is_set():
+            raise RuntimeError("Paper trade-update stream is not running")
+        connection = self._connection
+        if connection is None:
+            raise RuntimeError("Paper trade-update stream is not connected")
+        self._status = "reconnecting"
+        self._last_error = f"Reconnect requested: {reason[:80]}"
+        await connection.close()
 
     async def _run(self) -> None:
         reconnect_delay = self._reconnect_initial

@@ -74,6 +74,8 @@ class FakeConnection:
 
     async def close(self) -> None:
         self.close_count += 1
+        if self.frames.empty():
+            self.frames.put_nowait(ConnectionError("connection closed"))
 
 
 class FakeConnector:
@@ -312,3 +314,31 @@ async def test_disconnect_reconnect_reconciles_and_suppresses_replayed_fill():
     assert len(fills) == 1
     assert len(await service.get_orders()) == 1
     assert manager.health.reconnect_count == 1
+
+
+@pytest.mark.asyncio
+async def test_diagnostic_reconnect_uses_normal_reconciliation_path():
+    provider = FakeTradingProvider(domain_order())
+    service = BrokerReconciliationService(provider, AuditStore())
+    first = FakeConnection([])
+    second = FakeConnection([])
+    connector = FakeConnector(first, second)
+    manager = TradeUpdateStreamManager(
+        connector,  # type: ignore[arg-type]
+        service,
+        reconnect_initial_seconds=0.001,
+        reconnect_max_seconds=0.001,
+    )
+
+    await manager.start()
+    await eventually(lambda: manager.health.status == "connected")
+    initial_version = service.health.version
+
+    await manager.request_reconnect(reason="paper_smoke_drill")
+    await eventually(lambda: connector.calls >= 2)
+    await eventually(lambda: manager.health.status == "connected")
+    await manager.close()
+
+    assert first.close_count >= 1
+    assert manager.health.reconnect_count == 1
+    assert service.health.version > initial_version

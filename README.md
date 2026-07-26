@@ -135,6 +135,26 @@ the file, then verify `GET /api/v1/market/readiness` reports `ready` and
 Basic plan](https://docs.alpaca.markets/us/v1.1/docs/about-market-data-api) supplies
 real-time IEX equities data; it is not the consolidated SIP tape.
 
+### Run the paper restart/reconnect drill
+
+Milestone 1 includes an opt-in operational drill against a real Alpaca paper
+account. It creates one $25 non-marketable BTC limit order, forces the production
+trade-update stream to reconnect, restarts the application twice, verifies that the
+broker order remains unique and visible through the API, and cancels it. It cannot
+select the live host and is never run by the default test suite or CI.
+
+With the paper-only settings above configured in `.env`, run:
+
+```powershell
+uv run financier-paper-smoke --confirm PLACE_ONE_REVERSIBLE_PAPER_ORDER
+```
+
+The budget is constrained to $25-$50 so the discounted limit order remains above
+Alpaca's $10 minimum cost basis. Supported probe symbols are BTC and ETH. Audit
+evidence is retained under `data/paper-smoke/<run-id>/`. If the command
+reports that cleanup failed, inspect the displayed broker order ID in the Alpaca
+paper dashboard before running it again.
+
 ## Environment Variables
 
 | Variable | Default | Description |
@@ -152,6 +172,7 @@ real-time IEX equities data; it is not the consolidated SIP tape.
 | `MARKET_DATA_WATCHLIST_SYMBOLS` | `SPY,QQQ,DIA,BTC,GLD` | Long-lived real-time watchlist demand |
 | `DATABASE_URL` | `postgresql+psycopg://...` | Postgres DSN |
 | `REDIS_URL` | `redis://localhost:6379/0` | Redis DSN |
+| `PERSIST_LOCAL_STATE` | `true` | Atomically retain local trading state across restarts |
 | `APP_ENV` | `development` | `development`, `staging`, `production` |
 | `SECRET_KEY` | `change-me` | **Rotate in production** |
 

@@ -38,6 +38,7 @@ desktop = [
 
 [project.scripts]
 financier-desktop = "financier.desktop:main"
+financier-paper-smoke = "financier.paper_smoke:main"
 
 [build-system]
 requires = ["setuptools>=68", "wheel"]

@@ -22,6 +22,7 @@ from .market import get_demo_market_provider, get_demo_trading_provider
 from .market.alpaca import AlpacaMarketDataProvider, AlpacaTradingProvider, ProviderAPIError
 from .market.demand import StreamDemandCoordinator
 from .market.stream import AlpacaStreamConnector, MarketStreamManager
+from .persistence import JsonTradingStateRepository, NullTradingStateRepository
 from .trade_updates import (
     AlpacaTradeUpdateConnector,
     BrokerReconciliationService,
@@ -140,6 +141,14 @@ async def lifespan(app: FastAPI):
     # Initialize audit store
     audit_path = data_dir / "audit.log"
     app.state.audit_store = AuditStore(path=audit_path)
+    app.state.trading_state_repository = (
+        JsonTradingStateRepository(data_dir / "trading-state.json")
+        if settings.persist_local_state
+        else NullTradingStateRepository()
+    )
+    # Validate durable state before opening any upstream connection. Corrupt or
+    # unsafe state stops startup rather than silently resetting risk controls.
+    app.state.trading_state_repository.load()
 
     # Providers are constructed once and shared by every API path. This keeps
     # account/order state consistent and prevents an execution path from using
@@ -195,6 +204,7 @@ async def lifespan(app: FastAPI):
         config=TradingConfig(mode=settings.trading_mode),
         audit_store=app.state.audit_store,
         reconciliation=app.state.broker_reconciliation,
+        state_repository=app.state.trading_state_repository,
     )
     set_engine(app.state.trading_engine)
 

@@ -143,7 +143,18 @@ executable after `scripts/Build-Windows.ps1` compiles the Vite frontend.
 
 ## Persistence and process model
 
-The API currently runs as one process. Strategies, alerts, risk-policy changes and trading-mode state are memory resident. Audit events persist to JSONL. Restart durability, multiple API workers, scheduled strategy evaluation and distributed alert cooldowns require PostgreSQL, Redis and worker services.
+The standalone application persists versioned, non-secret trading state through
+a narrow repository contract. The first adapter atomically replaces a local JSON
+snapshot containing paper proposals, risk policy, analysis/paper mode, kill-switch
+and paper-test flags, and the portfolio equity high-water mark. Corrupt,
+unknown-version or live-bearing state fails startup closed. Credentials and live
+authorization are never serialized. Audit events continue to persist separately
+as append-only JSONL.
+
+This adapter makes ordinary single-process desktop restarts durable; it is not a
+multi-worker database. Strategies and alerts remain memory resident. PostgreSQL
+repositories, Redis coordination, scheduled evaluation, distributed cooldowns,
+backup and restore remain Milestone 2 work.
 
 ## Non-negotiable invariants
 

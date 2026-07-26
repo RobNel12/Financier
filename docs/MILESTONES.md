@@ -18,10 +18,10 @@ Delivered:
 
 ## Milestone 1 — Paper trading alpha
 
-**Status:** In progress. Real-time market streams, paper broker reconciliation,
-the server-enforced approval audit chain, bounded provider-read retries and the
-complete browser trading workspace are implemented. The opt-in real paper smoke
-test and restart/disconnect exit-criteria drill remain open.
+**Status:** Complete. The guarded real paper drill was successfully exercised
+against Alpaca paper on 2026-07-25. Retained evidence demonstrates one proposal
+and approval, one broker submission, forced reconnect reconciliation, API restart
+reconciliation, cancellation and a final clean restart without a duplicate order.
 
 **Objective:** Use real-time market data and Alpaca paper trading safely for daily evaluation.
 
@@ -42,6 +42,10 @@ Deliverables:
 - UI order ticket, order history, connection-health and stale-data states.
   Implemented alongside functional Markets, Portfolio, Strategies, Agent Lab, Alerts,
   Audit and Settings workspaces; verified in desktop and mobile browser acceptance.
+- Opt-in real paper restart/reconnect drill. Implemented as a paper-host-only,
+  explicit-confirmation command that places one low-value non-marketable crypto
+  limit order, forces the production reconnect path, verifies uniqueness across
+  two application restarts, cancels the probe and retains local audit evidence.
 
 Exit criteria:
 
@@ -50,6 +54,11 @@ Exit criteria:
 - No automated test or CI job can select the live host.
 
 ## Milestone 2 — Durable application state
+
+**Status:** In progress. A storage-independent trading-state repository and atomic
+standalone adapter now preserve proposals, risk policy, analysis/paper mode,
+kill-switch and paper-test flags, and the portfolio high-water mark across restarts.
+PostgreSQL, strategies/alerts, Redis coordination and multi-worker guarantees remain.
 
 **Objective:** Make restarts and multiple workers safe.
 
@@ -60,6 +69,8 @@ Deliverables:
 - Redis-backed alert cooldowns, deduplication, distributed locks and stream fan-out.
 - Background worker for alert and scheduled-strategy evaluation.
 - Repository interfaces so deterministic tests remain database-independent.
+  Implemented for the trading-state slice with a versioned atomic local adapter;
+  PostgreSQL and the remaining domain repositories are still open.
 
 Exit criteria:
 
