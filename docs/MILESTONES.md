@@ -128,8 +128,10 @@ Deliverables:
 
 - ADR selecting PWA, Tauri or Electron packaging.
 - Stable GitHub Release update channel with automatic checks, explicit installation
-  approval, repository URL pinning and SHA-256 verification. Implemented in v0.3.0;
-  installer signing and crash reporting remain.
+  approval, repository URL pinning, SHA-256 verification, supervised shutdown,
+  installer exit-code checking, installed-version verification, failure recovery and
+  relaunch. Initial channel implemented in v0.3.0 and hardened in v0.4.1; installer
+  signing and crash reporting remain.
 - Windows notifications, deep links and accessible keyboard navigation.
 - Secure local session storage; broker credentials remain server-side.
 - First-run setup, diagnostics export and service-health screen.

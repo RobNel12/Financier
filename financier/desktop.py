@@ -23,6 +23,24 @@ MINIMUM_WINDOW_SIZE = (1100, 720)
 STARTUP_TIMEOUT_SECONDS = 20.0
 
 
+def _maintenance_command() -> int | None:
+    """Handle updater-only commands before importing the desktop UI stack."""
+    if len(sys.argv) == 3 and sys.argv[1] == "--apply-update":
+        from financier.update_helper import run_update_supervisor
+
+        return run_update_supervisor(Path(sys.argv[2]))
+    if len(sys.argv) == 3 and sys.argv[1] == "--write-version":
+        from financier import __version__
+
+        destination = Path(sys.argv[2])
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        temporary = destination.with_suffix(f"{destination.suffix}.writing")
+        temporary.write_text(__version__, encoding="ascii")
+        os.replace(temporary, destination)
+        return 0
+    return None
+
+
 def desktop_data_dir() -> Path:
     """Return the writable per-user data directory used by the desktop build."""
     local_app_data = os.environ.get("LOCALAPPDATA")
@@ -95,6 +113,9 @@ def _wait_until_healthy(
 
 def main() -> None:
     """Start the loopback engine, show the native window, then stop cleanly."""
+    maintenance_exit = _maintenance_command()
+    if maintenance_exit is not None:
+        raise SystemExit(maintenance_exit)
     data_dir = desktop_data_dir()
     configure_desktop_settings(data_dir)
     smoke_test = os.environ.get(SMOKE_TEST_ENV) == "1"
@@ -108,7 +129,9 @@ def main() -> None:
 
     # Import after selecting FINANCIER_ENV_FILE. financier.app imports the
     # Settings module and may initialize settings during application startup.
+    from financier import __version__
     from financier.app import create_app
+    from financier.updater import UpdateService
 
     static_dir = bundled_frontend_dir()
     if not (static_dir / "index.html").is_file():
@@ -118,15 +141,23 @@ def main() -> None:
 
     data_dir.mkdir(parents=True, exist_ok=True)
     session_token = secrets.token_urlsafe(32)
+    update_shutdown = threading.Event()
+    update_service = UpdateService(
+        data_dir,
+        __version__,
+        shutdown=update_shutdown.set,
+    )
     local_socket, port = _server_socket()
+    application = create_app(
+        desktop_mode=True,
+        desktop_token=session_token,
+        data_dir=data_dir,
+        static_dir=static_dir,
+        update_service=update_service,
+    )
     server = uvicorn.Server(
         uvicorn.Config(
-            create_app(
-                desktop_mode=True,
-                desktop_token=session_token,
-                data_dir=data_dir,
-                static_dir=static_dir,
-            ),
+            application,
             host="127.0.0.1",
             port=port,
             log_level="warning",
@@ -151,7 +182,7 @@ def main() -> None:
         )
         if smoke_test:
             return
-        webview.create_window(
+        window = webview.create_window(
             APP_NAME,
             f"{base_url}/?desktop_token={session_token}",
             width=DEFAULT_WINDOW_SIZE[0],
@@ -159,6 +190,18 @@ def main() -> None:
             min_size=MINIMUM_WINDOW_SIZE,
             background_color="#091015",
         )
+        def close_for_update() -> None:
+            update_shutdown.wait()
+            try:
+                window.destroy()
+            except Exception:
+                server.should_exit = True
+
+        threading.Thread(
+            target=close_for_update,
+            name="financier-update-shutdown",
+            daemon=True,
+        ).start()
         webview.start(gui="edgechromium", debug=False)
     finally:
         server.should_exit = True
@@ -169,7 +212,7 @@ def main() -> None:
 if __name__ == "__main__":  # pragma: no cover
     try:
         main()
-    except BaseException:
+    except Exception:
         record_startup_failure()
         if os.environ.get(SMOKE_TEST_ENV) == "1":
             raise SystemExit(1) from None

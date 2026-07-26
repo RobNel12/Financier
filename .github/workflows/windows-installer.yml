@@ -57,6 +57,20 @@ jobs:
         shell: pwsh
         run: .\scripts\Build-Windows.ps1
 
+      - name: Verify packaged version probe
+        shell: pwsh
+        run: |
+          $expected = uv run python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])"
+          $probe = Join-Path $env:RUNNER_TEMP "financier-version.txt"
+          $process = Start-Process -FilePath ".\dist\Financier.exe" -ArgumentList @("--write-version", $probe) -Wait -PassThru -WindowStyle Hidden
+          if ($process.ExitCode -ne 0) {
+            throw "Packaged version probe failed with exit code $($process.ExitCode)"
+          }
+          $reported = (Get-Content -LiteralPath $probe -Raw).Trim()
+          if ($reported -ne $expected) {
+            throw "Packaged version $reported did not match expected version $expected"
+          }
+
       - name: Smoke-test packaged executable
         shell: pwsh
         env:
@@ -86,6 +100,31 @@ jobs:
           & $iscc "/DMyAppVersion=$env:FINANCIER_VERSION" ".\scripts\Financier.iss"
           if ($LASTEXITCODE -ne 0) {
             throw "Inno Setup failed with exit code $LASTEXITCODE"
+          }
+
+      - name: Smoke-test compiled installer
+        shell: pwsh
+        run: |
+          $installer = (Get-Item -Path ".\dist\installer\Financier-Setup-*.exe").FullName
+          $installDir = Join-Path $env:RUNNER_TEMP "Financier"
+          $process = Start-Process -FilePath $installer -ArgumentList @(
+            "/VERYSILENT",
+            "/SUPPRESSMSGBOXES",
+            "/NORESTART",
+            "/DIR=$installDir"
+          ) -Wait -PassThru -WindowStyle Hidden
+          if ($process.ExitCode -ne 0) {
+            throw "Installer smoke test failed with exit code $($process.ExitCode)"
+          }
+          $probe = Join-Path $env:RUNNER_TEMP "installed-version.txt"
+          $installed = Join-Path $installDir "Financier.exe"
+          $versionProcess = Start-Process -FilePath $installed -ArgumentList @("--write-version", $probe) -Wait -PassThru -WindowStyle Hidden
+          if ($versionProcess.ExitCode -ne 0) {
+            throw "Installed version probe failed with exit code $($versionProcess.ExitCode)"
+          }
+          $reported = (Get-Content -LiteralPath $probe -Raw).Trim()
+          if ($reported -ne $env:FINANCIER_VERSION) {
+            throw "Installed version $reported did not match expected version $env:FINANCIER_VERSION"
           }
 
       - name: Generate checksums

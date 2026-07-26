@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import sys
 import threading
 from pathlib import Path
@@ -12,6 +13,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from financier.app import create_app
+from financier.update_helper import (
+    UpdatePlan,
+    UpdateSupervisorError,
+    run_update_supervisor,
+)
 from financier.updater import (
     LATEST_RELEASE_URL,
     UpdateError,
@@ -88,6 +94,40 @@ def test_default_installer_support_recognizes_inno_default_directory(
     assert service.install_supported is True
 
 
+def test_default_launcher_uses_private_supervisor_copy(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    import financier.updater as updater
+
+    source = tmp_path / "Programs" / "Financier" / "Financier.exe"
+    source.parent.mkdir(parents=True)
+    source.write_bytes(b"packaged application")
+    update_dir = tmp_path / "data" / "updates"
+    update_dir.mkdir(parents=True)
+    plan_path = update_dir / "update-plan-0.3.0.json"
+    plan_path.write_text("{}", encoding="utf-8")
+    launched: list[list[str]] = []
+
+    class Process:
+        @staticmethod
+        def poll() -> None:
+            return None
+
+    def popen(arguments: list[str], **_kwargs) -> Process:
+        launched.append(arguments)
+        plan_path.with_suffix(".ready").write_text("ready", encoding="ascii")
+        return Process()
+
+    monkeypatch.setattr(updater.sys, "executable", str(source))
+    monkeypatch.setattr(updater.subprocess, "Popen", popen)
+
+    updater._default_launcher(plan_path)
+
+    supervisor = update_dir / "Financier-Update-Supervisor.exe"
+    assert supervisor.read_bytes() == source.read_bytes()
+    assert launched == [[str(supervisor), "--apply-update", str(plan_path)]]
+
+
 @pytest.mark.asyncio
 async def test_update_check_finds_exact_stable_installer(tmp_path: Path):
     service = UpdateService(
@@ -103,6 +143,37 @@ async def test_update_check_finds_exact_stable_installer(tmp_path: Path):
     assert status.latest_version == "0.3.0"
     assert status.update_available is True
     assert status.error is None
+
+
+@pytest.mark.asyncio
+async def test_update_status_reports_previous_supervisor_result(tmp_path: Path):
+    update_dir = tmp_path / "updates"
+    update_dir.mkdir()
+    log_path = update_dir / "update.log"
+    (update_dir / "update-result.json").write_text(
+        json.dumps(
+            {
+                "status": "failed",
+                "version": "0.3.0",
+                "message": "Installer exited with code 7",
+                "log_path": str(log_path),
+            }
+        ),
+        encoding="utf-8",
+    )
+    service = UpdateService(
+        tmp_path,
+        "0.2.0",
+        install_supported=True,
+        transport=update_transport(),
+    )
+
+    status = await service.check()
+
+    assert status.last_install_status == "failed"
+    assert status.last_install_version == "0.3.0"
+    assert status.last_install_message == "Installer exited with code 7"
+    assert status.update_log_path == str(log_path)
 
 
 @pytest.mark.asyncio
@@ -126,10 +197,11 @@ async def test_update_check_rejects_asset_outside_repository(tmp_path: Path):
 @pytest.mark.asyncio
 async def test_verified_installer_is_saved_and_scheduled(tmp_path: Path):
     launched = threading.Event()
-    launched_paths: list[Path] = []
+    shutdown = threading.Event()
+    launched_plans: list[Path] = []
 
     def launcher(path: Path) -> None:
-        launched_paths.append(path)
+        launched_plans.append(path)
         launched.set()
 
     service = UpdateService(
@@ -138,6 +210,7 @@ async def test_verified_installer_is_saved_and_scheduled(tmp_path: Path):
         install_supported=True,
         transport=update_transport(),
         launcher=launcher,
+        shutdown=shutdown.set,
         launch_delay_seconds=0,
     )
 
@@ -145,8 +218,32 @@ async def test_verified_installer_is_saved_and_scheduled(tmp_path: Path):
 
     assert result["scheduled"] is True
     assert launched.wait(timeout=1)
-    assert launched_paths == [tmp_path / "updates" / INSTALLER_NAME]
-    assert launched_paths[0].read_bytes() == INSTALLER
+    assert shutdown.wait(timeout=1)
+    assert launched_plans == [tmp_path / "updates" / "update-plan-0.3.0.json"]
+    plan = json.loads(launched_plans[0].read_text(encoding="utf-8"))
+    assert Path(plan["installer"]).read_bytes() == INSTALLER
+    assert plan["installer_sha256"] == DIGEST
+    assert plan["expected_version"] == "0.3.0"
+    assert plan["parent_pid"] > 0
+
+
+@pytest.mark.asyncio
+async def test_update_is_not_scheduled_twice(tmp_path: Path):
+    launched = threading.Event()
+    service = UpdateService(
+        tmp_path,
+        "0.2.0",
+        install_supported=True,
+        transport=update_transport(),
+        launcher=lambda _path: launched.set(),
+        launch_delay_seconds=0,
+    )
+
+    await service.download_and_schedule()
+
+    assert launched.wait(timeout=1)
+    with pytest.raises(UpdateError, match="already in progress"):
+        await service.download_and_schedule()
 
 
 @pytest.mark.asyncio
@@ -231,3 +328,155 @@ def test_desktop_update_api_requires_session_and_explicit_confirmation(tmp_path:
     assert status.json()["update_available"] is True
     assert missing_confirmation.status_code == 422
     assert source_install.status_code == 409
+
+
+def test_update_plan_rejects_untrusted_installer_path(tmp_path: Path):
+    update_dir = tmp_path / "updates"
+    plan_path = update_dir / "update-plan-0.3.0.json"
+    UpdatePlan(
+        schema_version=1,
+        parent_pid=123,
+        installer=str(tmp_path / "Financier-Setup-0.3.0.exe"),
+        installer_sha256=DIGEST,
+        expected_version="0.3.0",
+        installed_executable=str(tmp_path / "Programs" / "Financier" / "Financier.exe"),
+        data_dir=str(tmp_path),
+    ).write(plan_path)
+
+    with pytest.raises(UpdateSupervisorError, match="installer path"):
+        UpdatePlan.read_and_validate(plan_path)
+
+
+def test_supervisor_waits_installs_verifies_and_relaunches(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    import financier.update_helper as helper
+
+    update_dir = tmp_path / "updates"
+    update_dir.mkdir()
+    installer = update_dir / "Financier-Setup-0.3.0.exe"
+    installer.write_bytes(INSTALLER)
+    executable = tmp_path / "Programs" / "Financier" / "Financier.exe"
+    executable.parent.mkdir(parents=True)
+    executable.write_bytes(b"installed app")
+    plan_path = update_dir / "update-plan-0.3.0.json"
+    UpdatePlan(
+        schema_version=1,
+        parent_pid=123,
+        installer=str(installer),
+        installer_sha256=DIGEST,
+        expected_version="0.3.0",
+        installed_executable=str(executable),
+        data_dir=str(tmp_path),
+    ).write(plan_path)
+    events: list[str] = []
+    monkeypatch.setattr(
+        helper,
+        "_wait_for_windows_process",
+        lambda pid, timeout: events.append(f"wait:{pid}:{timeout}") or True,
+    )
+    monkeypatch.setattr(
+        helper, "_run_installer", lambda path: events.append(f"install:{path.name}") or 0
+    )
+    monkeypatch.setattr(
+        helper,
+        "_probe_installed_version",
+        lambda path, _dir: events.append(f"verify:{path.name}") or "0.3.0",
+    )
+    monkeypatch.setattr(
+        helper, "_relaunch", lambda path: events.append(f"relaunch:{path.name}")
+    )
+
+    exit_code = run_update_supervisor(plan_path)
+
+    assert exit_code == 0
+    assert events == [
+        "wait:123:60",
+        f"install:{INSTALLER_NAME}",
+        "verify:Financier.exe",
+        "relaunch:Financier.exe",
+    ]
+    result = json.loads((update_dir / "update-result.json").read_text(encoding="utf-8"))
+    assert result["status"] == "succeeded"
+    assert result["version"] == "0.3.0"
+    assert not plan_path.exists()
+
+
+def test_supervisor_records_failure_and_restores_app(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    import financier.update_helper as helper
+
+    update_dir = tmp_path / "updates"
+    update_dir.mkdir()
+    installer = update_dir / "Financier-Setup-0.3.0.exe"
+    installer.write_bytes(INSTALLER)
+    executable = tmp_path / "Programs" / "Financier" / "Financier.exe"
+    executable.parent.mkdir(parents=True)
+    executable.write_bytes(b"installed app")
+    plan_path = update_dir / "update-plan-0.3.0.json"
+    UpdatePlan(
+        schema_version=1,
+        parent_pid=123,
+        installer=str(installer),
+        installer_sha256=DIGEST,
+        expected_version="0.3.0",
+        installed_executable=str(executable),
+        data_dir=str(tmp_path),
+    ).write(plan_path)
+    relaunched: list[Path] = []
+    shown: list[str] = []
+    monkeypatch.setattr(helper, "_wait_for_windows_process", lambda _pid, _timeout: True)
+    monkeypatch.setattr(helper, "_run_installer", lambda _path: 7)
+    monkeypatch.setattr(helper, "_relaunch", relaunched.append)
+    monkeypatch.setattr(helper, "_show_failure", shown.append)
+
+    exit_code = run_update_supervisor(plan_path)
+
+    assert exit_code == 1
+    result = json.loads((update_dir / "update-result.json").read_text(encoding="utf-8"))
+    assert result["status"] == "failed"
+    assert "code 7" in result["message"]
+    assert relaunched == [executable]
+    assert shown and "Details:" in shown[0]
+
+
+def test_supervisor_rechecks_installer_digest_before_shutdown(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    import financier.update_helper as helper
+
+    update_dir = tmp_path / "updates"
+    update_dir.mkdir()
+    installer = update_dir / "Financier-Setup-0.3.0.exe"
+    installer.write_bytes(b"installer changed after verification")
+    executable = tmp_path / "Programs" / "Financier" / "Financier.exe"
+    executable.parent.mkdir(parents=True)
+    executable.write_bytes(b"installed app")
+    plan_path = update_dir / "update-plan-0.3.0.json"
+    UpdatePlan(
+        schema_version=1,
+        parent_pid=123,
+        installer=str(installer),
+        installer_sha256=DIGEST,
+        expected_version="0.3.0",
+        installed_executable=str(executable),
+        data_dir=str(tmp_path),
+    ).write(plan_path)
+    waited = False
+
+    def wait_for_parent(_pid: int, _timeout: int) -> bool:
+        nonlocal waited
+        waited = True
+        return True
+
+    monkeypatch.setattr(helper, "_wait_for_windows_process", wait_for_parent)
+    monkeypatch.setattr(helper, "_relaunch", lambda _path: None)
+    monkeypatch.setattr(helper, "_show_failure", lambda _message: None)
+
+    exit_code = run_update_supervisor(plan_path)
+
+    assert exit_code == 1
+    assert waited is False
+    result = json.loads((update_dir / "update-result.json").read_text(encoding="utf-8"))
+    assert "changed after download verification" in result["message"]
