@@ -24,6 +24,7 @@ RELEASE_DOWNLOAD_PREFIX = f"/{REPOSITORY}/releases/download/"
 CHECKSUM_ASSET = "SHA256SUMS.txt"
 CHECK_INTERVAL_SECONDS = 6 * 60 * 60
 MAX_INSTALLER_BYTES = 250 * 1024 * 1024
+MAX_CHECKSUM_BYTES = 64 * 1024
 _STABLE_VERSION = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
 _INSTALL_REGISTRY_KEY = r"Software\Financier"
 
@@ -77,7 +78,13 @@ def parse_stable_version(value: str) -> tuple[int, int, int]:
 def _validated_download_url(url: str, tag: str, filename: str) -> str:
     parsed = urlparse(url)
     expected_path = f"{RELEASE_DOWNLOAD_PREFIX}{tag}/{filename}"
-    if parsed.scheme != "https" or parsed.hostname != "github.com" or parsed.path != expected_path:
+    if (
+        parsed.scheme != "https"
+        or parsed.netloc != "github.com"
+        or parsed.path != expected_path
+        or parsed.query
+        or parsed.fragment
+    ):
         raise UpdateError(f"Release asset URL was outside the trusted update channel: {filename}")
     return url
 
@@ -110,6 +117,21 @@ def _checksum_for(contents: str, filename: str) -> str:
         if recorded_name.lstrip("*") == filename and re.fullmatch(r"[0-9a-fA-F]{64}", digest):
             return digest.lower()
     raise UpdateError(f"{CHECKSUM_ASSET} did not contain a valid checksum for {filename}")
+
+
+async def _bounded_download(
+    client: httpx.AsyncClient, url: str, *, maximum: int, label: str
+) -> bytes:
+    payload = bytearray()
+    async with client.stream("GET", url) as response:
+        response.raise_for_status()
+        async for chunk in response.aiter_bytes():
+            payload.extend(chunk)
+            if len(payload) > maximum:
+                raise UpdateError(f"{label} exceeded the allowed size")
+    if not payload:
+        raise UpdateError(f"{label} was empty")
+    return bytes(payload)
 
 
 def _default_launcher(installer: Path) -> None:
@@ -163,6 +185,7 @@ class UpdateService:
         launcher: Launcher | None = None,
         check_interval_seconds: int = CHECK_INTERVAL_SECONDS,
         launch_delay_seconds: float = 0.8,
+        max_installer_bytes: int = MAX_INSTALLER_BYTES,
     ) -> None:
         parse_stable_version(current_version)
         self.data_dir = data_dir
@@ -176,6 +199,7 @@ class UpdateService:
         self.launcher = launcher or _default_launcher
         self.check_interval_seconds = check_interval_seconds
         self.launch_delay_seconds = launch_delay_seconds
+        self.max_installer_bytes = max_installer_bytes
         self._available: AvailableUpdate | None = None
         self._checked_monotonic = 0.0
         self._install_lock = asyncio.Lock()
@@ -241,8 +265,10 @@ class UpdateService:
         release_page = urlparse(html_url)
         if (
             release_page.scheme != "https"
-            or release_page.hostname != "github.com"
+            or release_page.netloc != "github.com"
             or release_page.path != f"/{REPOSITORY}/releases/tag/{tag}"
+            or release_page.query
+            or release_page.fragment
         ):
             raise UpdateError("The release page was outside the trusted update channel")
         published_at = release.get("published_at")
@@ -283,21 +309,34 @@ class UpdateService:
         temporary = update_dir / f"{available.installer.name}.download"
         try:
             async with self._client() as client:
-                checksum_response = await client.get(available.checksums.url)
-                checksum_response.raise_for_status()
-                installer_response = await client.get(available.installer.url)
-                installer_response.raise_for_status()
-            payload = installer_response.content
-            if not payload or len(payload) > MAX_INSTALLER_BYTES:
+                checksum_payload = await _bounded_download(
+                    client,
+                    available.checksums.url,
+                    maximum=MAX_CHECKSUM_BYTES,
+                    label=CHECKSUM_ASSET,
+                )
+                expected = _checksum_for(
+                    checksum_payload.decode("ascii"), available.installer.name
+                )
+                actual_hasher = hashlib.sha256()
+                downloaded = 0
+                async with client.stream("GET", available.installer.url) as response:
+                    response.raise_for_status()
+                    with temporary.open("wb") as stream:
+                        async for chunk in response.aiter_bytes():
+                            downloaded += len(chunk)
+                            if downloaded > self.max_installer_bytes:
+                                raise UpdateError("The downloaded installer size was invalid")
+                            actual_hasher.update(chunk)
+                            stream.write(chunk)
+            if downloaded == 0:
                 raise UpdateError("The downloaded installer size was invalid")
-            expected = _checksum_for(checksum_response.text, available.installer.name)
-            actual = hashlib.sha256(payload).hexdigest()
+            actual = actual_hasher.hexdigest()
             if actual != expected:
                 raise UpdateError("The downloaded installer failed SHA-256 verification")
             if available.installer.digest:
                 if available.installer.digest.lower() != f"sha256:{actual}":
                     raise UpdateError("The installer did not match GitHub's release digest")
-            temporary.write_bytes(payload)
             os.replace(temporary, destination)
         except UpdateError:
             raise

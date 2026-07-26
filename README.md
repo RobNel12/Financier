@@ -325,7 +325,7 @@ financier-dashboard/
 ## Testing
 
 ```bash
-# All tests (136 tests)
+# All tests (137 tests)
 uv run pytest tests -q
 
 # Specific module

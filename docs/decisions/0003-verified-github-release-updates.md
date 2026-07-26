@@ -1,6 +1,6 @@
 # ADR 0003: Verified GitHub Release desktop updates
 
-**Status:** Accepted  
+**Status:** Accepted
 **Date:** 2026-07-26
 
 ## Context

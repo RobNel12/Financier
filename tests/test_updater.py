@@ -166,6 +166,23 @@ async def test_installer_checksum_mismatch_fails_closed(tmp_path: Path):
 
 
 @pytest.mark.asyncio
+async def test_oversized_installer_is_stopped_and_removed(tmp_path: Path):
+    service = UpdateService(
+        tmp_path,
+        "0.2.0",
+        install_supported=True,
+        transport=update_transport(),
+        max_installer_bytes=len(INSTALLER) - 1,
+    )
+
+    with pytest.raises(UpdateError, match="installer size"):
+        await service.download_and_schedule()
+
+    assert not (tmp_path / "updates" / INSTALLER_NAME).exists()
+    assert not (tmp_path / "updates" / f"{INSTALLER_NAME}.download").exists()
+
+
+@pytest.mark.asyncio
 async def test_source_runtime_cannot_install_update(tmp_path: Path):
     service = UpdateService(
         tmp_path,

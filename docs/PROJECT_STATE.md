@@ -8,7 +8,7 @@
 
 | Check | Result |
 |---|---|
-| Backend suite | `uv run pytest tests -q` — 136 passing tests |
+| Backend suite | `uv run pytest tests -q` — 137 passing tests |
 | Frontend production build | `npm run build` — successful |
 | Browser acceptance | Playwright — all 9 workspaces and staged paper order/close flow pass |
 | PowerShell launcher syntax | Successful parser check |
