@@ -244,7 +244,7 @@ export function useDashboardData() {
   const [connection, setConnection] = useState<ConnectionState>("reconnecting");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [runtime, setRuntime] = useState<RuntimeStatus>({ runtime: desktopToken ? "desktop" : "server", version: "0.1.0", environment: "paper", demo_mode: true });
+  const [runtime, setRuntime] = useState<RuntimeStatus>({ runtime: desktopToken ? "desktop" : "server", version: "0.2.0", environment: "paper", demo_mode: true });
   const [readiness, setReadiness] = useState<MarketReadiness | null>(null);
   const retryRef = useRef(0);
   const streamStateRef = useRef<string | null>(null);
