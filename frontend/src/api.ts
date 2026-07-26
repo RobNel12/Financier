@@ -63,6 +63,10 @@ export interface UpdateStatus {
   published_at: string | null;
   checked_at: string | null;
   error: string | null;
+  last_install_status: "succeeded" | "failed" | null;
+  last_install_version: string | null;
+  last_install_message: string | null;
+  update_log_path: string | null;
 }
 
 export interface MarketReadiness {
@@ -490,7 +494,7 @@ export const tradingApi = {
 
 export const updateApi = {
   status: (refresh = false) => request<UpdateStatus>(`/updates${refresh ? "?refresh=true" : ""}`),
-  install: () => request<{ scheduled: boolean; version: string; message: string }>("/updates/install", {
+  install: () => request<{ scheduled: boolean; version: string; message: string; log_path: string }>("/updates/install", {
     method: "POST",
     body: JSON.stringify({ confirmation: "INSTALL_VERIFIED_UPDATE" }),
   }),

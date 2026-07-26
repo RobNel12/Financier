@@ -26,9 +26,17 @@ single update channel.
   `github.com/RobNel12/Financier` release path.
 - The downloaded installer must match the exact entry in `SHA256SUMS.txt` and, when
   supplied, GitHub's independent asset digest.
-- The installer is staged under `%LOCALAPPDATA%\Financier\updates` and launched without
-  a command shell. Inno Setup closes and restarts the app while preserving the separate
-  LocalAppData state directory.
+- The installer is staged under `%LOCALAPPDATA%\Financier\updates`. Financier copies
+  its frozen executable into that directory and starts the copy in supervisor mode
+  without a command shell. The private copy leaves the installed executable unlocked
+  for replacement and acknowledges a validated handoff before the main window closes.
+- The supervisor waits for the main process to exit, runs Inno Setup synchronously,
+  rechecks the staged installer's digest, checks Inno Setup's exit code, probes the
+  newly installed executable for the exact release version, records a durable result,
+  and only then relaunches the application.
+- Failed updates display a Windows error and remain diagnosable through
+  `%LOCALAPPDATA%\Financier\updates\update.log`. When an executable remains available,
+  the supervisor relaunches it as a recovery path.
 - Installer launch is disabled outside an Inno-managed frozen Windows desktop process.
   Portable, server, browser, mobile, and source-development runtimes receive status
   only.
@@ -37,9 +45,11 @@ single update channel.
 
 ## Consequences
 
-Installed v0.2.0 and later releases can discover v0.3.0 and future stable releases with
-no separate update service. Releases remain coupled to the existing version-alignment
-test and tagged GitHub Actions installer workflow.
+The original v0.3.0-v0.4.0 handoff launched Inno Setup without supervising shutdown,
+installation, verification, or restart. Those versions require a one-time manual
+installer upgrade to v0.4.1. Updates initiated by v0.4.1 and later use the supervised
+protocol. Releases remain coupled to the existing version-alignment test and tagged
+GitHub Actions installer workflow.
 
 SHA-256 validates release integrity but does not replace Authenticode publisher
 identity. The installer remains subject to SmartScreen warnings until code signing is

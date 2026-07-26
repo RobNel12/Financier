@@ -1,7 +1,7 @@
 # Project State
 
 **Snapshot date:** 2026-07-26
-**Application version:** 0.4.0
+**Application version:** 0.4.1
 **Default mode:** Demo market data with paper execution semantics
 
 ## Verified baseline
@@ -57,7 +57,9 @@
   or notional sizing, deterministic risk review, explicit approval and paper status.
 - Windows launcher that starts the API and dashboard together.
 - Stable desktop update channel with startup checks, explicit user approval, pinned
-  GitHub Release assets, SHA-256 verification, and silent per-user installer handoff.
+  GitHub Release assets, SHA-256 verification, and an external supervisor that waits
+  for shutdown, checks installer completion, verifies the installed version, records
+  failures, and relaunches the application.
 
 ## Known gaps and technical debt
 

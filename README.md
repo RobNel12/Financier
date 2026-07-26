@@ -78,13 +78,17 @@ The installed Windows app checks the repository's latest stable GitHub Release a
 startup. When a newer semantic version is available, a banner and the Settings page
 offer a one-click update. Installation always requires explicit confirmation.
 
-Before launch, Financier restricts downloads to the exact
+Before handoff, Financier restricts downloads to the exact
 `RobNel12/Financier` release path and verifies the installer against both
-`SHA256SUMS.txt` and GitHub's asset digest. The silent per-user installer closes and
-restarts Financier while preserving configuration, trading state, logs, and audit data
+`SHA256SUMS.txt` and GitHub's asset digest. A separate supervisor copy runs from the
+updates directory so it cannot lock the installed executable. It confirms it started
+successfully, waits for the main application to exit, runs the installer, checks the
+installer exit code, probes the installed executable for the exact expected version,
+and only then restarts Financier. Failures are shown to the user and recorded in
+`%LOCALAPPDATA%\Financier\updates\update.log`; the existing application is restarted
+when recovery is possible. Configuration, trading state, logs, and audit data remain
 under `%LOCALAPPDATA%\Financier`. Installer-managed Windows builds can install the
-update; portable, browser/server, and source-development sessions cannot launch an
-installer.
+update; portable, browser/server, and source-development sessions cannot launch it.
 
 ### Server prerequisites
 - Python 3.11+
@@ -327,7 +331,7 @@ financier-dashboard/
 ## Testing
 
 ```bash
-# All tests (144 tests)
+# All tests (151 tests)
 uv run pytest tests -q
 
 # Specific module
