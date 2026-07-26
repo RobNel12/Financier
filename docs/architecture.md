@@ -141,6 +141,14 @@ resolved from the source checkout during development and from PyInstaller's
 `_MEIPASS` directory in packaged builds. `Financier.spec` produces the windowed
 executable after `scripts/Build-Windows.ps1` compiles the Vite frontend.
 
+Packaged Windows builds also initialize `UpdateService`. The frontend checks the
+latest stable GitHub Release through the session-protected `/api/v1/updates` route.
+The service—not the browser—selects the exact versioned installer, pins its repository
+URL, verifies `SHA256SUMS.txt` plus the GitHub asset digest, stages it in LocalAppData,
+and launches Inno Setup only after explicit confirmation. Only an Inno-managed frozen
+Windows installation can launch the updater; portable and server/browser runtimes
+cannot.
+
 ## Persistence and process model
 
 The standalone application persists versioned, non-secret trading state through

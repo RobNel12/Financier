@@ -1,14 +1,14 @@
 # Project State
 
 **Snapshot date:** 2026-07-25
-**Application version:** 0.2.0
+**Application version:** 0.3.0
 **Default mode:** Demo market data with paper execution semantics
 
 ## Verified baseline
 
 | Check | Result |
 |---|---|
-| Backend suite | `uv run pytest tests -q` — 127 passing tests |
+| Backend suite | `uv run pytest tests -q` — 136 passing tests |
 | Frontend production build | `npm run build` — successful |
 | Browser acceptance | Playwright — all 9 workspaces and staged paper order/close flow pass |
 | PowerShell launcher syntax | Successful parser check |
@@ -51,6 +51,8 @@
 - Order ticket/history UI covering market, limit, stop and stop-limit intents, quantity
   or notional sizing, deterministic risk review, explicit approval and paper status.
 - Windows launcher that starts the API and dashboard together.
+- Stable desktop update channel with startup checks, explicit user approval, pinned
+  GitHub Release assets, SHA-256 verification, and silent per-user installer handoff.
 
 ## Known gaps and technical debt
 
@@ -63,6 +65,7 @@
 | P1 | Agent Lab has structured proposal drafting but no server-side model tools | AI research/evidence generation is still illustrative |
 | P2 | Alert delivery channels are schemas only | Alerts can be evaluated/tested but not reliably delivered |
 | P2 | Sector exposure and price-deviation policy are incomplete | Two documented risk controls are not fully enforced |
+| P2 | Windows installer is not code-signed | SmartScreen can warn until a trusted signing certificate is configured |
 
 ## Next-session starting point
 
