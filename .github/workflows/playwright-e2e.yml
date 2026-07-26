@@ -1,0 +1,114 @@
+name: Playwright end-to-end
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - master
+    paths:
+      - ".github/workflows/playwright-e2e.yml"
+      - "financier/**"
+      - "frontend/**"
+      - "scripts/run_e2e_backend.py"
+      - "pyproject.toml"
+      - "uv.lock"
+  push:
+    branches:
+      - master
+    paths:
+      - ".github/workflows/playwright-e2e.yml"
+      - "financier/**"
+      - "frontend/**"
+      - "scripts/run_e2e_backend.py"
+      - "pyproject.toml"
+      - "uv.lock"
+  schedule:
+    # 13:17 UTC avoids the busiest top-of-hour scheduling window.
+    - cron: "17 13 * * 1-5"
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: playwright-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Demo-mode browser suite
+    runs-on: windows-2025
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Set up uv and Python
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: "0.11.31"
+          python-version: "3.11"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install Python test dependencies
+        run: uv sync --frozen --extra test
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Install Chromium
+        working-directory: frontend
+        run: npx playwright install chromium
+
+      - name: Run backend tests
+        run: uv run --frozen --extra test pytest tests -q
+
+      - name: Build frontend
+        working-directory: frontend
+        run: npm run build
+
+      - name: Test issue reporting logic
+        working-directory: frontend
+        run: npm run test:automation
+
+      - name: Run Playwright
+        id: playwright
+        continue-on-error: true
+        working-directory: frontend
+        env:
+          CI: "true"
+        run: npm run test:e2e
+
+      - name: Upload Playwright evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: playwright-evidence-${{ github.run_id }}
+          path: |
+            frontend/playwright-report/
+            frontend/test-results/
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Open or update deduplicated failure Issues
+        if: >-
+          steps.playwright.outcome == 'failure' &&
+          (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        working-directory: frontend
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/report-playwright-failure.mjs
+
+      - name: Fail the workflow when Playwright fails
+        if: always() && steps.playwright.outcome == 'failure'
+        run: exit 1

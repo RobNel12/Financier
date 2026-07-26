@@ -58,6 +58,10 @@ data/
 .coverage
 htmlcov/
 .tox/
+frontend/playwright-report/
+frontend/test-results/
+frontend/blob-report/
+.playwright-tmp/
 
 # Type checking
 .mypy_cache/
