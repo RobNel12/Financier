@@ -1,14 +1,14 @@
 # Project State
 
-**Snapshot date:** 2026-07-25
-**Application version:** 0.3.0
+**Snapshot date:** 2026-07-26
+**Application version:** 0.4.0
 **Default mode:** Demo market data with paper execution semantics
 
 ## Verified baseline
 
 | Check | Result |
 |---|---|
-| Backend suite | `uv run pytest tests -q` — 137 passing tests |
+| Backend suite | `uv run pytest tests -q` — 144 passing tests |
 | Frontend production build | `npm run build` — successful |
 | Browser acceptance | Playwright — all 9 workspaces and staged paper order/close flow pass |
 | PowerShell launcher syntax | Successful parser check |
@@ -35,6 +35,9 @@
 - Versioned trading-state repository with atomic local replacement, fail-closed
   schema loading and restart durability for paper proposals, risk policy,
   analysis/paper mode, kill-switch and paper-test flags, and portfolio peak.
+- Versioned app-scoped strategy/alert catalog with atomic local replacement,
+  fail-closed schema loading, durable definitions and deletions, executable-schema
+  validation, and explicit exclusion of credentials and live authority.
 - Atomic broker reconciliation cache seeded at startup and refreshed on every stream
   reconnect, with idempotent order/fill handling across reconnects and API restarts.
 - Deterministic indicators, seven starter strategies and next-bar backtesting.
@@ -48,6 +51,8 @@
 - JSONL audit persistence with nested secret redaction.
 - Responsive React workspace with functional Overview, Markets, Trading, Portfolio,
   Strategies, Agent Lab, Alerts, Audit and Settings menus.
+- Strategy workspace creation, evaluation and protected deletion controls for durable
+  custom drafts; custom definitions are also available to the backtest API.
 - Order ticket/history UI covering market, limit, stop and stop-limit intents, quantity
   or notional sizing, deterministic risk review, explicit approval and paper status.
 - Windows launcher that starts the API and dashboard together.
@@ -59,9 +64,8 @@
 | Priority | Gap | Consequence |
 |---|---|---|
 | P0 | Live mode has gates but no separate live-provider switch | Live execution is not operational and must remain disabled |
-| P1 | Strategies and alerts remain in memory | Restart still loses those definitions |
 | P1 | No authentication, authorization, MFA, CSRF or rate limiting | Service is suitable only for trusted local development |
-| P1 | Local trading-state persistence is single-process | Multiple API workers can race until PostgreSQL/locking is implemented |
+| P1 | Local trading/catalog persistence is single-process | Multiple API workers can race until PostgreSQL/locking is implemented |
 | P1 | Agent Lab has structured proposal drafting but no server-side model tools | AI research/evidence generation is still illustrative |
 | P2 | Alert delivery channels are schemas only | Alerts can be evaluated/tested but not reliably delivered |
 | P2 | Sector exposure and price-deviation policy are incomplete | Two documented risk controls are not fully enforced |
@@ -71,9 +75,9 @@
 
 1. Read [architecture.md](architecture.md) and [MILESTONES.md](MILESTONES.md).
 2. Run both verification commands from the table above.
-3. Add PostgreSQL migrations and a trading-state repository adapter behind the
-   existing engine contract.
-4. Persist strategies and alerts, then add Redis coordination and deduplication.
+3. Add PostgreSQL migrations and adapters behind the trading-state and catalog
+   repository contracts.
+4. Add Redis coordination and deduplication for alerts and scheduled evaluation.
 5. Exercise backup and restore in a disposable environment.
 6. Add authentication/CSRF/rate limiting before any non-local deployment.
 7. Keep `ENABLE_LIVE_TRADING=false` throughout development.

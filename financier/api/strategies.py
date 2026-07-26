@@ -1,23 +1,25 @@
-"""Strategies API endpoints."""
+"""App-scoped strategy catalog endpoints."""
 
-from datetime import datetime, timedelta, timezone
-from decimal import Decimal
-from typing import Optional
+from datetime import UTC, datetime, timedelta
+from typing import Annotated, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator, model_validator
 
-from ..config import get_settings
+from ..audit import emit
+from ..catalog import CatalogStateError, CatalogStore
 from ..market import MarketDataProvider
-from ..models import PriceBar, Timeframe
+from ..models import Timeframe
 from ..strategies import (
+    PositionSizingRule,
     StrategyCondition,
     StrategyRiskControls,
-    TradingStrategy,
-    PositionSizingRule,
     StrategyStatus,
+    TradingStrategy,
     starter_strategies,
+)
+from ..strategies import (
     evaluate as evaluate_trading_strategy,
 )
 
@@ -28,36 +30,78 @@ def get_market_provider(request: Request) -> MarketDataProvider:
     return request.app.state.market_provider
 
 
+def get_catalog_store(request: Request) -> CatalogStore:
+    return request.app.state.catalog_store
+
+
 class ConditionRequest(BaseModel):
-    indicator: str
-    operator: str
+    indicator: Literal[
+        "sma_20",
+        "sma_50",
+        "ema_12",
+        "ema_26",
+        "rsi_14",
+        "rvol_20",
+        "close",
+        "bb_lower_20",
+        "bb_upper_20",
+        "high_20_prev",
+        "low_20_prev",
+    ]
+    operator: Literal["crosses_above", "crosses_below", "above", "below"]
     value: float | str
+
+    @model_validator(mode="after")
+    def supported_target(self):
+        if isinstance(self.value, str) and self.value not in {
+            "sma_20",
+            "sma_50",
+            "ema_12",
+            "ema_26",
+            "rsi_14",
+            "rvol_20",
+            "close",
+            "bb_lower_20",
+            "bb_upper_20",
+            "high_20_prev",
+            "low_20_prev",
+        }:
+            raise ValueError("condition target must be a supported indicator")
+        return self
 
 
 class PositionSizingRequest(BaseModel):
-    method: str
-    value: float
-    max_positions: int = 5
+    method: Literal["fixed_notional", "percent_equity", "fixed_shares"]
+    value: float = Field(gt=0)
+    max_positions: int = Field(default=5, ge=1)
 
 
 class RiskControlsRequest(BaseModel):
-    stop_loss_pct: Optional[float] = None
-    take_profit_pct: Optional[float] = None
-    max_holding_bars: Optional[int] = None
-    cooldown_bars: int = 5
+    stop_loss_pct: float | None = Field(default=None, gt=0)
+    take_profit_pct: float | None = Field(default=None, gt=0)
+    max_holding_bars: int | None = Field(default=None, ge=1)
+    cooldown_bars: int = Field(default=5, ge=0)
 
 
 class StrategyCreate(BaseModel):
-    name: str
-    symbols: list[str]
+    name: str = Field(min_length=1, max_length=160)
+    symbols: list[str] = Field(min_length=1)
     timeframe: Timeframe = Timeframe.DAY_1
-    entry_conditions: list[ConditionRequest]
-    exit_conditions: list[ConditionRequest] = []
+    entry_conditions: list[ConditionRequest] = Field(min_length=1)
+    exit_conditions: list[ConditionRequest] = Field(default_factory=list)
     position_sizing: PositionSizingRequest
     risk_controls: RiskControlsRequest
-    asset_types: list[str] = ["stock", "etf"]
-    sessions: list[str] = ["regular"]
-    backtest_assumptions: dict = {}
+    asset_types: list[str] = Field(default_factory=lambda: ["stock", "etf"])
+    sessions: list[str] = Field(default_factory=lambda: ["regular"])
+    backtest_assumptions: dict = Field(default_factory=dict)
+
+    @field_validator("symbols")
+    @classmethod
+    def valid_symbols(cls, values: list[str]) -> list[str]:
+        normalized = [value.strip().upper() for value in values]
+        if any(not value for value in normalized):
+            raise ValueError("symbols must not be empty")
+        return normalized
 
 
 class StrategyResponse(BaseModel):
@@ -74,10 +118,6 @@ class StrategyResponse(BaseModel):
     sessions: list[str]
     backtest_assumptions: dict
     status: str
-
-
-# In-memory store for demo
-_strategies: dict[str, TradingStrategy] = {}
 
 
 def _to_response(s: TradingStrategy) -> StrategyResponse:
@@ -113,10 +153,20 @@ def _to_response(s: TradingStrategy) -> StrategyResponse:
     )
 
 
+def find_strategy(store: CatalogStore, strategy_id: str) -> TradingStrategy | None:
+    strategy = store.get_strategy(strategy_id)
+    if strategy is not None:
+        return strategy
+    return next(
+        (item for item in starter_strategies() if item.id == strategy_id),
+        None,
+    )
+
+
 @router.get("", response_model=list[StrategyResponse])
-async def list_strategies():
+async def list_strategies(request: Request):
     # Include starter strategies + user-created
-    all_strats = list(_strategies.values()) + starter_strategies()
+    all_strats = get_catalog_store(request).list_strategies() + starter_strategies()
     return [_to_response(s) for s in all_strats]
 
 
@@ -126,22 +176,20 @@ async def get_starters():
 
 
 @router.get("/{strategy_id}", response_model=StrategyResponse)
-async def get_strategy(strategy_id: str):
-    if strategy_id in _strategies:
-        return _to_response(_strategies[strategy_id])
-    for s in starter_strategies():
-        if s.id == strategy_id:
-            return _to_response(s)
-    raise HTTPException(404, "Strategy not found")
+async def get_strategy(strategy_id: str, request: Request):
+    strategy = find_strategy(get_catalog_store(request), strategy_id)
+    if strategy is None:
+        raise HTTPException(404, "Strategy not found")
+    return _to_response(strategy)
 
 
 @router.post("", response_model=StrategyResponse, status_code=201)
-async def create_strategy(req: StrategyCreate):
+async def create_strategy(req: StrategyCreate, request: Request):
     s = TradingStrategy(
         id=str(uuid4()),
         name=req.name,
         version=1,
-        symbols=req.symbols,
+        symbols=[symbol.strip().upper() for symbol in req.symbols],
         timeframe=req.timeframe.value,
         entry_conditions=[
             StrategyCondition(c.indicator, c.operator, c.value) for c in req.entry_conditions
@@ -165,30 +213,63 @@ async def create_strategy(req: StrategyCreate):
         backtest_assumptions=req.backtest_assumptions,
         status=StrategyStatus.draft,
     )
-    _strategies[s.id] = s
+    try:
+        get_catalog_store(request).add_strategy(s)
+    except CatalogStateError as exc:
+        raise HTTPException(503, "Strategy catalog update failed") from exc
+    emit(
+        request.app.state.audit_store,
+        category="strategy",
+        action="created",
+        actor="desktop_user",
+        payload={"strategy_id": s.id, "version": s.version, "status": s.status.value},
+        environment="paper",
+    )
     return _to_response(s)
+
+
+@router.delete("/{strategy_id}")
+async def delete_strategy(strategy_id: str, request: Request):
+    store = get_catalog_store(request)
+    if any(item.id == strategy_id for item in starter_strategies()):
+        raise HTTPException(409, "Built-in starter strategies cannot be deleted")
+    try:
+        deleted = store.delete_strategy(strategy_id)
+    except CatalogStateError as exc:
+        raise HTTPException(503, "Strategy catalog update failed") from exc
+    if not deleted:
+        raise HTTPException(404, "Strategy not found")
+    emit(
+        request.app.state.audit_store,
+        category="strategy",
+        action="deleted",
+        actor="desktop_user",
+        payload={"strategy_id": strategy_id},
+        environment="paper",
+    )
+    return {"status": "deleted"}
 
 
 @router.post("/{strategy_id}/evaluate/{symbol}")
 async def evaluate_strategy(
     strategy_id: str,
     symbol: str,
+    request: Request,
+    provider: Annotated[MarketDataProvider, Depends(get_market_provider)],
     days: int = 300,
-    provider: MarketDataProvider = Depends(get_market_provider),
 ):
-    # Get strategy
-    strat = _strategies.get(strategy_id)
-    if not strat:
-        for s in starter_strategies():
-            if s.id == strategy_id:
-                strat = s
-                break
+    strat = find_strategy(get_catalog_store(request), strategy_id)
     if not strat:
         raise HTTPException(404, "Strategy not found")
 
-    end = datetime.now(timezone.utc)
+    end = datetime.now(UTC)
     start = end - timedelta(days=days)
-    bars = await provider.get_historical_bars(symbol.upper(), Timeframe(strat.timeframe), start, end)
+    bars = await provider.get_historical_bars(
+        symbol.upper(),
+        Timeframe(strat.timeframe),
+        start,
+        end,
+    )
 
     if len(bars) < 60:
         raise HTTPException(400, "Insufficient bars for evaluation")

@@ -628,14 +628,109 @@ function PortfolioPage({ account, positions, loading, blocked, reload }: { accou
 }
 
 function StrategiesPage({ onTrade }: { onTrade: (symbol: string) => void }) {
-  const [items, setItems] = useState<Strategy[]>([]); const [symbol, setSymbol] = useState("SPY"); const [evaluation, setEvaluation] = useState(""); const [error, setError] = useState(""); const [busy, setBusy] = useState("");
-  const load = async () => { try { setItems(await strategyApi.list()); setError(""); } catch (err) { setError(messageOf(err)); } };
+  const starterIds = new Set(["ma_crossover", "rsi_reversion", "price_breakout", "volume_breakout", "bb_reversion", "trend_follow", "scheduled_dca"]);
+  const [items, setItems] = useState<Strategy[]>([]);
+  const [symbol, setSymbol] = useState("SPY");
+  const [evaluation, setEvaluation] = useState("");
+  const [error, setError] = useState("");
+  const [status, setStatus] = useState("");
+  const [busy, setBusy] = useState("");
+  const [deleting, setDeleting] = useState<Strategy | null>(null);
+  const [draft, setDraft] = useState({
+    name: "RSI research draft",
+    symbols: "AAPL",
+    indicator: "rsi_14",
+    entryOperator: "below",
+    entryValue: 30,
+    exitOperator: "above",
+    exitValue: 70,
+    notional: 1000,
+    stopLoss: 5,
+  });
+  const load = async () => {
+    try {
+      setItems(await strategyApi.list());
+      setError("");
+    } catch (err) {
+      setError(messageOf(err));
+    }
+  };
   useEffect(() => { void load(); }, []);
-  const evaluate = async (item: Strategy) => { setBusy(item.id); setEvaluation(""); try { const result = await strategyApi.evaluate(item.id, symbol.toUpperCase()); setEvaluation(result.signal ? `${item.name}: ${result.signal.side.toUpperCase()} ${result.signal.symbol} at ${money(result.signal.price)} — ${result.signal.reason}` : `${item.name}: ${result.message || "No signal at the latest bar."}`); } catch (err) { setEvaluation(messageOf(err)); } finally { setBusy(""); } };
-  return <><PageIntro eyebrow="Deterministic research" title="Strategies" copy="Inspect the real starter registry and evaluate a selected strategy against provider history. There are no fake run or pause controls." />
+  const evaluate = async (item: Strategy) => {
+    setBusy(item.id);
+    setEvaluation("");
+    try {
+      const result = await strategyApi.evaluate(item.id, symbol.toUpperCase());
+      setEvaluation(result.signal
+        ? `${item.name}: ${result.signal.side.toUpperCase()} ${result.signal.symbol} at ${money(result.signal.price)} — ${result.signal.reason}`
+        : `${item.name}: ${result.message || "No signal at the latest bar."}`);
+    } catch (err) {
+      setEvaluation(messageOf(err));
+    } finally {
+      setBusy("");
+    }
+  };
+  const create = async () => {
+    setBusy("create");
+    setStatus("");
+    setError("");
+    try {
+      const symbols = draft.symbols.split(",").map((item) => item.trim().toUpperCase()).filter(Boolean);
+      const created = await strategyApi.create({
+        name: draft.name.trim(),
+        symbols,
+        timeframe: "1D",
+        entry_conditions: [{ indicator: draft.indicator, operator: draft.entryOperator, value: draft.entryValue }],
+        exit_conditions: [{ indicator: draft.indicator, operator: draft.exitOperator, value: draft.exitValue }],
+        position_sizing: { method: "fixed_notional", value: draft.notional, max_positions: 3 },
+        risk_controls: { stop_loss_pct: draft.stopLoss, cooldown_bars: 5 },
+      });
+      setStatus(`${created.name} saved as a durable draft. It cannot place orders.`);
+      await load();
+    } catch (err) {
+      setError(messageOf(err));
+    } finally {
+      setBusy("");
+    }
+  };
+  return <><PageIntro eyebrow="Deterministic research" title="Strategies" copy="Create durable structured drafts, inspect the starter registry, and evaluate either against provider history. Drafts never place orders." />
+    <div className="workspace-grid strategy-builder">
+      <form className="panel form-panel" onSubmit={(event) => { event.preventDefault(); void create(); }}>
+        <SectionHeader eyebrow="Durable catalog" title="New strategy draft" />
+        <label className="field"><span>Name</span><input required maxLength={160} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></label>
+        <label className="field"><span>Symbols, comma separated</span><input required value={draft.symbols} onChange={(event) => setDraft({ ...draft, symbols: event.target.value.toUpperCase() })} /></label>
+        <div className="form-grid">
+          <label className="field"><span>Indicator</span><select value={draft.indicator} onChange={(event) => setDraft({ ...draft, indicator: event.target.value })}><option value="rsi_14">RSI 14</option><option value="close">Close price</option><option value="rvol_20">Relative volume 20</option></select></label>
+          <label className="field"><span>Entry rule</span><select value={draft.entryOperator} onChange={(event) => setDraft({ ...draft, entryOperator: event.target.value })}><option value="below">Below</option><option value="above">Above</option></select></label>
+        </div>
+        <div className="form-grid">
+          <label className="field"><span>Entry threshold</span><input type="number" step="0.01" value={draft.entryValue} onChange={(event) => setDraft({ ...draft, entryValue: Number(event.target.value) })} /></label>
+          <label className="field"><span>Exit rule</span><select value={draft.exitOperator} onChange={(event) => setDraft({ ...draft, exitOperator: event.target.value })}><option value="above">Above</option><option value="below">Below</option></select></label>
+        </div>
+        <label className="field"><span>Exit threshold</span><input type="number" step="0.01" value={draft.exitValue} onChange={(event) => setDraft({ ...draft, exitValue: Number(event.target.value) })} /></label>
+        <div className="form-grid">
+          <label className="field"><span>Fixed notional USD</span><input type="number" min="1" step="0.01" value={draft.notional} onChange={(event) => setDraft({ ...draft, notional: Number(event.target.value) })} /></label>
+          <label className="field"><span>Stop loss %</span><input type="number" min="0.01" step="0.01" value={draft.stopLoss} onChange={(event) => setDraft({ ...draft, stopLoss: Number(event.target.value) })} /></label>
+        </div>
+        <div className="boundary-note"><LockKeyhole size={15} /><span>Saving records a deterministic definition only. Broker submission still requires a separate paper proposal, risk check, and approval.</span></div>
+        <button className="primary-button wide" disabled={busy === "create"}>{busy === "create" ? <RefreshCw size={14} className="spin" /> : <FileCheck2 size={14} />}Save strategy draft</button>
+      </form>
+      <section className="panel catalog-summary">
+        <SectionHeader eyebrow="Persistence boundary" title="What is saved" />
+        <dl className="settings-facts">
+          <div><dt>Definitions</dt><dd>Strategies and alerts</dd></div>
+          <div><dt>Storage</dt><dd>Atomic local catalog</dd></div>
+          <div><dt>Execution</dt><dd className="positive">Separate approval path</dd></div>
+          <div><dt>Live authority</dt><dd className="negative">Never persisted here</dd></div>
+        </dl>
+        <p>Custom drafts remain available after an app restart and can be evaluated or backtested through the same deterministic engine as built-in starters.</p>
+      </section>
+    </div>
     <div className="strategy-toolbar"><label className="field"><span>Evaluation symbol</span><input value={symbol} onChange={(e) => setSymbol(e.target.value.toUpperCase())} /></label>{evaluation && <div className="signal-output" role="status"><Activity size={16} /><span>{evaluation}</span><button onClick={() => onTrade(symbol)}>Open paper ticket</button></div>}</div>
-    {error ? <StateMessage kind="error">{error}</StateMessage> : items.length === 0 ? <StateMessage kind="loading">Loading strategy registry…</StateMessage> : <div className="strategy-directory">{items.map((item) => <article className="panel" key={item.id}><header><div><span className="status-token">{item.status}</span><h3>{item.name}</h3><code>{item.id}</code></div><button className="secondary-button compact-button" disabled={Boolean(busy)} onClick={() => void evaluate(item)}>{busy === item.id ? <RefreshCw size={14} className="spin" /> : <Activity size={14} />}Evaluate</button></header><dl><div><dt>Universe</dt><dd>{item.symbols.join(", ")}</dd></div><div><dt>Timeframe</dt><dd>{item.timeframe}</dd></div><div><dt>Sizing</dt><dd>{item.position_sizing.method} · {item.position_sizing.value}</dd></div><div><dt>Risk</dt><dd>{item.risk_controls.stop_loss_pct ? `${item.risk_controls.stop_loss_pct}% stop` : "Configured controls"}</dd></div></dl><p>{item.entry_conditions.map((condition) => `${condition.indicator} ${condition.operator} ${condition.value}`).join(" · ")}</p></article>)}</div>}
+    {status && <div className="mutation-result ok" role="status"><Check size={15} />{status}</div>}
+    {error ? <StateMessage kind="error">{error}</StateMessage> : items.length === 0 ? <StateMessage kind="loading">Loading strategy registry…</StateMessage> : <div className="strategy-directory">{items.map((item) => <article className="panel" key={item.id}><header><div><span className="status-token">{item.status}</span><h3>{item.name}</h3><code>{item.id}</code></div><div className="catalog-actions"><button className="secondary-button compact-button" disabled={Boolean(busy)} onClick={() => void evaluate(item)}>{busy === item.id ? <RefreshCw size={14} className="spin" /> : <Activity size={14} />}Evaluate</button>{!starterIds.has(item.id) && <button className="icon-button danger" aria-label={`Delete ${item.name}`} onClick={() => setDeleting(item)}><Trash2 size={15} /></button>}</div></header><dl><div><dt>Universe</dt><dd>{item.symbols.join(", ")}</dd></div><div><dt>Timeframe</dt><dd>{item.timeframe}</dd></div><div><dt>Sizing</dt><dd>{item.position_sizing.method} · {item.position_sizing.value}</dd></div><div><dt>Risk</dt><dd>{item.risk_controls.stop_loss_pct ? `${item.risk_controls.stop_loss_pct}% stop` : "Configured controls"}</dd></div></dl><p>{item.entry_conditions.map((condition) => `${condition.indicator} ${condition.operator} ${condition.value}`).join(" · ")}</p></article>)}</div>}
     <p className="backtest-warning"><TriangleAlert size={14} /> Backtested performance does not guarantee future results.</p>
+    {deleting && <ConfirmDialog title={`Delete “${deleting.name}”?`} copy="This permanently removes the custom strategy from the durable local catalog. Built-in starters cannot be deleted." confirm="Delete strategy" onClose={() => setDeleting(null)} onConfirm={async () => { try { await strategyApi.remove(deleting.id); setDeleting(null); await load(); setStatus(`${deleting.name} deleted from the catalog.`); } catch (err) { setError(messageOf(err)); setDeleting(null); } }} />}
   </>;
 }
 
@@ -656,7 +751,7 @@ function AlertsPage() {
   return <><PageIntro eyebrow="Rule monitoring" title="Alerts" copy="Create and test in-app rules. External email, SMS, Slack, and webhook delivery workers are not operational in this local build." />
     <div className="workspace-grid alerts-layout"><form className="panel form-panel" onSubmit={async (e) => { e.preventDefault(); try { await alertApi.createPrice(form.name, form.symbol.toUpperCase(), form.operator, form.threshold); setStatus("In-app price rule created."); await load(); } catch (err) { setError(messageOf(err)); } }}><SectionHeader eyebrow="New rule" title="Price threshold" /><label className="field"><span>Name</span><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label><div className="form-grid"><label className="field"><span>Symbol</span><input value={form.symbol} onChange={(e) => setForm({ ...form, symbol: e.target.value.toUpperCase() })} /></label><label className="field"><span>Condition</span><select value={form.operator} onChange={(e) => setForm({ ...form, operator: e.target.value as typeof form.operator })}><option value="above">Above</option><option value="below">Below</option></select></label></div><label className="field"><span>Threshold USD</span><input type="number" step="0.01" value={form.threshold} onChange={(e) => setForm({ ...form, threshold: Number(e.target.value) })} /></label><button className="primary-button wide">Create in-app alert</button></form>
       <section className="panel alert-list"><SectionHeader eyebrow="Configured rules" title={`${items.length} alerts`} action={<button className="icon-button" onClick={() => void load()}><RefreshCw size={15} /></button>} />{status && <div className="mutation-result ok"><Check size={15} />{status}</div>}{error ? <StateMessage kind="error">{error}</StateMessage> : items.length === 0 ? <StateMessage>No alert rules configured.</StateMessage> : items.map((item) => <article key={item.id}><div><span className={`severity ${item.severity}`}>{item.severity}</span><strong>{item.name}</strong><small>{item.condition.symbol || item.symbols.join(", ")} · {item.condition.operator} {item.condition.threshold}</small></div><span className="status-token">{item.enabled ? "enabled" : "disabled"}</span><button className="secondary-button compact-button" onClick={async () => { try { const trigger = await alertApi.test(item.id); setStatus(trigger ? trigger.message : `${item.name} did not fire at the current value.`); } catch (err) { setError(messageOf(err)); } }}>Test</button><button className="icon-button danger" onClick={() => setDeleting(item)} aria-label={`Delete ${item.name}`}><Trash2 size={15} /></button></article>)}</section></div>
-    {deleting && <ConfirmDialog title={`Delete “${deleting.name}”?`} copy="This permanently removes the in-memory alert rule from the local service." confirm="Delete alert" onClose={() => setDeleting(null)} onConfirm={async () => { await alertApi.remove(deleting.id); setDeleting(null); await load(); }} />}
+    {deleting && <ConfirmDialog title={`Delete “${deleting.name}”?`} copy="This permanently removes the alert rule from the durable local catalog." confirm="Delete alert" onClose={() => setDeleting(null)} onConfirm={async () => { await alertApi.remove(deleting.id); setDeleting(null); await load(); }} />}
   </>;
 }
 

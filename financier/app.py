@@ -15,7 +15,9 @@ from fastapi.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from . import __version__
+from .alerts import make_samples
 from .audit import AuditStore
+from .catalog import CatalogStore, JsonCatalogRepository, NullCatalogRepository
 from .config import Settings, get_settings
 from .logging import configure_logging, get_logger
 from .market import get_demo_market_provider, get_demo_trading_provider
@@ -152,6 +154,15 @@ async def lifespan(app: FastAPI):
     # Validate durable state before opening any upstream connection. Corrupt or
     # unsafe state stops startup rather than silently resetting risk controls.
     app.state.trading_state_repository.load()
+    app.state.catalog_repository = (
+        JsonCatalogRepository(data_dir / "catalog-state.json")
+        if settings.persist_local_state
+        else NullCatalogRepository()
+    )
+    app.state.catalog_store = CatalogStore(
+        app.state.catalog_repository,
+        seed_alerts=make_samples(),
+    )
 
     # Providers are constructed once and shared by every API path. This keeps
     # account/order state consistent and prevents an execution path from using
@@ -186,7 +197,9 @@ async def lifespan(app: FastAPI):
         from .api.alerts import active_alert_symbols
 
         await app.state.stream_demand.update_watchlist(settings.watchlist_symbols())
-        await app.state.stream_demand.update_alerts(active_alert_symbols())
+        await app.state.stream_demand.update_alerts(
+            active_alert_symbols(app.state.catalog_store.list_alerts())
+        )
         for manager in app.state.market_stream_managers.values():
             await manager.start()
         app.state.broker_reconciliation = BrokerReconciliationService(

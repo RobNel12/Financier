@@ -26,7 +26,7 @@ docker-compose up --build
 
 All tests pass in demo mode (no external credentials):
 ```bash
-uv run pytest tests -q  # 137 tests pass
+uv run pytest tests -q  # 144 tests pass
 ```
 
 ## Architecture
@@ -303,23 +303,24 @@ Append-only JSONL (`AuditStore`). Each event: `id, ts, category, actor, action, 
 | `APP_ENV` | `development` | `development` \| `staging` \| `production` |
 | `SECRET_KEY` | `change-me` | Rotate in production |
 
-## API Endpoints (8 routers)
+## API Endpoints (9 routers)
 
 | Router | Prefix | Key Endpoints |
 |--------|--------|---------------|
 | `market` | `/api/v1/market` | `GET /quote/{symbol}`, `/snapshot/{symbol}`, `/bars/{symbol}`, `/search`, `/overview` |
 | `indicators` | `/api/v1/indicators` | `GET /{symbol}?timeframe=1D&days=200&indicators=sma_20,rsi_14,macd` |
-| `strategies` | `/api/v1/strategies` | `GET/POST /`, `GET /starters`, `GET/{id}`, `POST /{id}/evaluate/{symbol}` |
+| `strategies` | `/api/v1/strategies` | `GET/POST /`, `GET /starters`, `GET/DELETE /{id}`, `POST /{id}/evaluate/{symbol}` |
 | `backtest` | `/api/v1/backtest` | `POST /` (full config) |
 | `risk` | `/api/v1/risk` | `GET/POST /policy`, `POST /check` |
 | `alerts` | `/api/v1/alerts` | `GET/POST/DELETE /`, `POST /{id}/test` |
 | `trading` | `/api/v1/trading` | `GET /account,/positions,/orders`, `POST /order`, `DELETE /order/{id}`, `POST /close/{symbol}`, `GET/POST /mode/...`, `POST /mode/kill`, `POST /mode/live/activate`, `POST /paper/test/passed` |
 | `audit` | `/api/v1/audit` | `GET /`, `GET /export`, `GET /categories` |
+| `updates` | `/api/v1/updates` | `GET /`, `POST /install` |
 
 ## Testing
 
 ```bash
-pytest tests/ -v              # All 137 tests
+pytest tests/ -v              # All 144 tests
 pytest tests/test_risk.py -v  # Specific module
 pytest --cov=financier --cov-report=term-missing
 ```
@@ -429,6 +430,7 @@ financier-dashboard/
 │   ├── backtest.py
 │   ├── risk.py
 │   ├── alerts.py
+│   ├── catalog.py
 │   ├── trading.py
 │   ├── updater.py
 │   ├── trade_updates.py
@@ -453,6 +455,7 @@ financier-dashboard/
     ├── test_risk.py
     ├── test_backtest.py
     ├── test_alerts.py
+    ├── test_catalog.py
     ├── test_alpaca_provider.py
     ├── test_api_integration.py
     ├── test_market_stream.py
@@ -463,4 +466,4 @@ financier-dashboard/
 
 ---
 
-**This document + the codebase + 137 passing tests = complete context for continuation.**
+**This document + the codebase + 144 passing tests = complete context for continuation.**

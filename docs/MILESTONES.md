@@ -58,7 +58,9 @@ Exit criteria:
 **Status:** In progress. A storage-independent trading-state repository and atomic
 standalone adapter now preserve proposals, risk policy, analysis/paper mode,
 kill-switch and paper-test flags, and the portfolio high-water mark across restarts.
-PostgreSQL, strategies/alerts, Redis coordination and multi-worker guarantees remain.
+A separate app-scoped catalog repository now preserves custom strategies, alert
+definitions and deletions across restarts while keeping execution authority out of
+the catalog. PostgreSQL, Redis coordination and multi-worker guarantees remain.
 
 **Objective:** Make restarts and multiple workers safe.
 
@@ -69,12 +71,13 @@ Deliverables:
 - Redis-backed alert cooldowns, deduplication, distributed locks and stream fan-out.
 - Background worker for alert and scheduled-strategy evaluation.
 - Repository interfaces so deterministic tests remain database-independent.
-  Implemented for the trading-state slice with a versioned atomic local adapter;
-  PostgreSQL and the remaining domain repositories are still open.
+  Implemented for trading state and the strategy/alert definition catalog with
+  versioned atomic local adapters; PostgreSQL repositories are still open.
 
 Exit criteria:
 
-- Strategies, alerts, risk policies and proposals survive restart.
+- Strategies, alerts, risk policies and proposals survive restart. Demonstrated
+  for the supported single-process standalone runtime.
 - Two API workers do not duplicate an alert, evaluation or order proposal.
 - Backup and restore are exercised in a disposable environment.
 
