@@ -1,0 +1,131 @@
+name: Windows installer
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/windows-installer.yml"
+      - "Financier.spec"
+      - "financier/**"
+      - "frontend/**"
+      - "scripts/**"
+      - "pyproject.toml"
+      - "uv.lock"
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-installer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and smoke-test installer
+    runs-on: windows-2025
+    timeout-minutes: 35
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Set up uv and Python
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: "0.11.31"
+          python-version: "3.11"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install test and desktop dependencies
+        run: uv sync --frozen --extra desktop --extra test
+
+      - name: Run backend tests
+        run: uv run --frozen --extra desktop --extra test pytest tests -q
+
+      - name: Build standalone Windows executable
+        shell: pwsh
+        run: .\scripts\Build-Windows.ps1
+
+      - name: Smoke-test packaged executable
+        shell: pwsh
+        env:
+          DEMO_MODE: "true"
+          TRADING_MODE: paper
+          ENABLE_LIVE_TRADING: "false"
+        run: |
+          $env:FINANCIER_DESKTOP_SMOKE_TEST = "1"
+          $process = Start-Process -FilePath ".\dist\Financier.exe" -Wait -PassThru -WindowStyle Hidden
+          if ($process.ExitCode -ne 0) {
+            throw "Packaged desktop smoke test failed with exit code $($process.ExitCode)"
+          }
+
+      - name: Read application version
+        shell: pwsh
+        run: |
+          $version = uv run python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])"
+          "FINANCIER_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Compile per-user installer
+        shell: pwsh
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path -LiteralPath $iscc)) {
+            throw "Inno Setup compiler was not found at $iscc"
+          }
+          & $iscc "/DMyAppVersion=$env:FINANCIER_VERSION" ".\scripts\Financier.iss"
+          if ($LASTEXITCODE -ne 0) {
+            throw "Inno Setup failed with exit code $LASTEXITCODE"
+          }
+
+      - name: Generate checksums
+        shell: pwsh
+        run: |
+          $artifacts = @(
+            Get-Item -LiteralPath ".\dist\Financier.exe"
+            Get-Item -Path ".\dist\installer\Financier-Setup-*.exe"
+          )
+          $lines = foreach ($artifact in $artifacts) {
+            $hash = (Get-FileHash -LiteralPath $artifact.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($artifact.Name)"
+          }
+          $lines | Set-Content -LiteralPath ".\dist\installer\SHA256SUMS.txt" -Encoding ascii
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: Financier-Windows-${{ env.FINANCIER_VERSION }}
+          path: |
+            dist/Financier.exe
+            dist/installer/Financier-Setup-*.exe
+            dist/installer/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish tagged GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $files = @(
+            ".\dist\Financier.exe"
+            (Get-Item -Path ".\dist\installer\Financier-Setup-*.exe").FullName
+            ".\dist\installer\SHA256SUMS.txt"
+          )
+          gh release view $env:GITHUB_REF_NAME --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:GITHUB_REF_NAME $files --clobber --repo $env:GITHUB_REPOSITORY
+          } else {
+            gh release create $env:GITHUB_REF_NAME $files --generate-notes --title "Financier $env:GITHUB_REF_NAME" --repo $env:GITHUB_REPOSITORY
+          }

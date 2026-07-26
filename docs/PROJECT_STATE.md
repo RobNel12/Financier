@@ -1,0 +1,76 @@
+# Project State
+
+**Snapshot date:** 2026-07-22
+**Application version:** 0.1.0
+**Default mode:** Demo market data with paper execution semantics
+
+## Verified baseline
+
+| Check | Result |
+|---|---|
+| Backend suite | `uv run pytest tests -q` — 100 passing tests |
+| Frontend production build | `npm run build` — successful |
+| Browser acceptance | Playwright — all 9 workspaces and staged paper order/close flow pass |
+| PowerShell launcher syntax | Successful parser check |
+| Diff hygiene | `git diff --check` passes; Windows line-ending notices may appear |
+
+## Implemented
+
+- FastAPI API for market data, indicators, strategies, backtests, risk, alerts, trading and audit.
+- Deterministic synthetic data, demo account ledger and browser market WebSocket.
+- Alpaca stock/crypto REST market adapter and paper trading adapter.
+- Shared Alpaca market-stream core with authentication, priority-based subscription
+  budgets, heartbeat health, reconnect/resubscribe and replay suppression.
+- Application-owned stock and crypto stream managers feeding the browser snapshot
+  contract without continuous REST polling, including health and stale status events.
+- Long-lived watchlist, enabled-alert and reconciled-position stream demand, sharing
+  the provider symbol budget with browser views under deterministic priorities.
+- Credential-safe real-time readiness and stream-health contracts, plus dashboard
+  preflight states that never label simulated prices as live information.
+- Paper-only Alpaca trade-update stream using binary JSON frames, authenticated
+  `trade_updates` subscription, heartbeat monitoring and bounded reconnect backoff.
+- Atomic broker reconciliation cache seeded at startup and refreshed on every stream
+  reconnect, with idempotent order/fill handling across reconnects and API restarts.
+- Deterministic indicators, seven starter strategies and next-bar backtesting.
+- Fail-closed risk engine and mutable runtime policy endpoint.
+- Server-enforced paper proposal lifecycle with risk preview, explicit approval,
+  broker submission, rejection and correlation IDs across the audit chain.
+- Account-aware daily loss, intraprocess drawdown peak, current-day trade count and
+  quantity-safe full-position sell validation in the execution risk context.
+- Normalized Alpaca REST failures with bounded retry budgets for idempotent reads.
+- Kill switch cancellation of eligible open paper orders before execution remains halted.
+- JSONL audit persistence with nested secret redaction.
+- Responsive React workspace with functional Overview, Markets, Trading, Portfolio,
+  Strategies, Agent Lab, Alerts, Audit and Settings menus.
+- Order ticket/history UI covering market, limit, stop and stop-limit intents, quantity
+  or notional sizing, deterministic risk review, explicit approval and paper status.
+- Windows launcher that starts the API and dashboard together.
+
+## Known gaps and technical debt
+
+| Priority | Gap | Consequence |
+|---|---|---|
+| P0 | Live mode has gates but no separate live-provider switch | Live execution is not operational and must remain disabled |
+| P1 | Strategies, alerts, policies and mode state are in memory | Restart loses configuration |
+| P1 | No authentication, authorization, MFA, CSRF or rate limiting | Service is suitable only for trusted local development |
+| P1 | Portfolio peak and proposal state are process-local | Restart loses the drawdown high-water mark and unsubmitted proposals |
+| P1 | Agent Lab has structured proposal drafting but no server-side model tools | AI research/evidence generation is still illustrative |
+| P2 | Alert delivery channels are schemas only | Alerts can be evaluated/tested but not reliably delivered |
+| P2 | Sector exposure and price-deviation policy are incomplete | Two documented risk controls are not fully enforced |
+
+## Next-session starting point
+
+1. Read [architecture.md](architecture.md) and [MILESTONES.md](MILESTONES.md).
+2. Run both verification commands from the table above.
+3. Add an opt-in paper-account smoke test; keep the default suite deterministic and
+   prevent every automated test from selecting the live host.
+4. Persist proposals, policy/mode state and the portfolio drawdown high-water mark.
+5. Add authentication/CSRF/rate limiting before any non-local deployment.
+6. Keep `ENABLE_LIVE_TRADING=false` throughout development.
+
+## Safety notes
+
+- Never run automated tests against live credentials.
+- Never place Alpaca credentials in frontend environment files.
+- Treat provider timeouts, missing positions and stale quotes as execution failures.
+- Do not describe demo or fallback data as live market data.
